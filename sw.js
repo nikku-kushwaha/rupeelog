@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rupeelog-v3';
+const CACHE_NAME = 'rupeelog-v4';
 
 const APP_SHELL = [
   './',
@@ -46,9 +46,10 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never cache Firebase config or auth/API requests
+  // Never cache Firebase config, Vercel analytics, or auth/API requests
   if (
     url.pathname.endsWith('/firebase-applet-config.json') ||
+    url.pathname.startsWith('/_vercel/') ||
     url.hostname.endsWith('.googleapis.com') ||
     url.hostname.endsWith('.firebaseio.com')
   ) {
