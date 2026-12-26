@@ -1,0 +1,11 @@
+{
+  "name": "rupeelog",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "RupeeLog personal expense tracker in INR with category charts, monthly budgets, CSV export, and Google Sign-In sync.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/utils.test.mjs"
+  }
+}

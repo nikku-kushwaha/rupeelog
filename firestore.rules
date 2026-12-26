@@ -1,0 +1,155 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection expenses/{expenseId} (ID: exp_<uuid>, matches ^exp_[A-Za-z0-9_-]{1,124}$) ->
+//     ownerId: string (required, immutable, == auth.uid, size 1..128)
+//     amount: number (required, > 0 && <= 1000000000)
+//     categoryId: string (required, size 1..128)
+//     date: string (required, YYYY-MM-DD calendar format, size == 10)
+//     note: string (required, size 0..120)
+//     createdAt: int (required, immutable, 0..request.time+1d)
+//     updatedAt: int (required, createdAt..request.time+1d)
+// - Collection categories/{categoryId} (ID: <uid>__<slug> for built-in defaults or cat_<uuid> for custom) ->
+//     ownerId: string (required, immutable, == auth.uid, size 1..128)
+//     slug: string (required, immutable, ^[a-zA-Z0-9_-]{1,64}$)
+//     name: string (required, size 1..24)
+//     color: string (required, #RRGGBB hex)
+//     icon: string (required, size 1..32)
+//     isDefault: bool (required, immutable; true only for built-in <uid>__<slug> IDs)
+//     order: number (required, >= 0 && <= 1000)
+//     createdAt: int (required, immutable, 0..request.time+1d)
+//     updatedAt: int (required, createdAt..request.time+1d)
+// - Collection settings/{userId} (ID: Firebase Auth UID) ->
+//     ownerId: string (required, immutable, == userId == auth.uid, size 1..128)
+//     monthlyBudget: number or null (required, null or > 0 && <= 1000000000)
+//     theme: string (required, 'light' or 'dark')
+//     installHintDismissed: bool (required)
+//     updatedAt: int (required, 0..request.time+1d)
+//
+// Access Matrix:
+// - expenses/{expenseId}: get/list/delete -> owner only; create -> authenticated owner (valid exp_ ID); update -> owner only (ownerId, createdAt immutable)
+// - categories/{categoryId}: get/list -> owner only; create -> authenticated owner (default bound to <uid>__<slug> & built-in slug allowlist; custom bound to cat_ ID); update -> owner only (ownerId, slug, isDefault, createdAt immutable); delete -> owner only & isDefault == false
+// - settings/{userId}: get/create/update/delete -> owner (uid == userId) only; list -> denied; ownerId immutable
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isBuiltInSlug(slug) {
+      return slug in ['food', 'groceries', 'transport', 'bills', 'shopping', 'health', 'entertainment', 'other'];
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is int && ts >= 0 && ts <= request.time.toMillis() + 86400000;
+    }
+
+    function isValidExpense(data) {
+      return hasRequiredFields(['ownerId', 'amount', 'categoryId', 'date', 'note', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'amount', 'categoryId', 'date', 'note', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128
+        && data.date is string && data.date.size() == 10
+        && data.date.matches("^(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
+        && data.note is string && data.note.size() <= 120
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt)
+        && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidCategory(data) {
+      return hasRequiredFields(['ownerId', 'slug', 'name', 'color', 'icon', 'isDefault', 'order', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'slug', 'name', 'color', 'icon', 'isDefault', 'order', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64
+        && data.slug.matches("^[a-zA-Z0-9_-]{1,64}$")
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 24
+        && data.color is string && data.color.size() == 7 && data.color.matches("^#[0-9a-fA-F]{6}$")
+        && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 32
+        && data.isDefault is bool
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt)
+        && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidSettings(data) {
+      return hasRequiredFields(['ownerId', 'monthlyBudget', 'theme', 'installHintDismissed', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'monthlyBudget', 'theme', 'installHintDismissed', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && (data.monthlyBudget == null || (data.monthlyBudget is number && data.monthlyBudget > 0 && data.monthlyBudget <= 1000000000))
+        && data.theme is string && (data.theme == 'light' || data.theme == 'dark')
+        && data.installHintDismissed is bool
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    match /expenses/{expenseId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && expenseId.size() <= 128
+        && expenseId.matches("^exp_[A-Za-z0-9_-]{1,124}$")
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidExpense(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidExpense(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /categories/{categoryId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && categoryId.size() <= 194
+        && request.resource.data.ownerId == request.auth.uid
+        && ((request.resource.data.isDefault == true
+              && isBuiltInSlug(request.resource.data.slug)
+              && categoryId == request.auth.uid + '__' + request.resource.data.slug)
+            || (request.resource.data.isDefault == false
+              && categoryId == request.resource.data.slug
+              && categoryId.matches("^cat_[A-Za-z0-9_-]{1,59}$")))
+        && isValidCategory(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'slug', 'isDefault', 'createdAt'])
+        && isValidCategory(request.resource.data);
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && resource.data.isDefault == false;
+    }
+
+    match /settings/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidSettings(request.resource.data);
+      allow update: if isOwner(userId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidSettings(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

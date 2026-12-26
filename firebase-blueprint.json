@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "Expense": {
+      "title": "Expense",
+      "description": "A personal expense record in INR owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the expense owner.",
+          "maxLength": 128
+        },
+        "amount": {
+          "type": "number",
+          "description": "Expense amount in INR (> 0)."
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Category ID (default slug or custom category document ID).",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "description": "Local calendar date in YYYY-MM-DD format.",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional short note describing the expense.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Unix epoch milliseconds when the expense was created."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Unix epoch milliseconds when the expense was last updated."
+        }
+      },
+      "required": ["ownerId", "amount", "categoryId", "date", "note", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "An expense category (default or custom) owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the category owner.",
+          "maxLength": 128
+        },
+        "slug": {
+          "type": "string",
+          "description": "Logical category identifier referenced by expenses (e.g. 'food' or custom id).",
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "description": "Display label for the category.",
+          "maxLength": 24
+        },
+        "color": {
+          "type": "string",
+          "description": "Hex color code (#RRGGBB).",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "icon": {
+          "type": "string",
+          "description": "Icon key matching the inline SVG icon set.",
+          "maxLength": 32
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "True for built-in categories that cannot be deleted."
+        },
+        "order": {
+          "type": "number",
+          "description": "Display sort index."
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Unix epoch milliseconds when created."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Unix epoch milliseconds when last updated."
+        }
+      },
+      "required": ["ownerId", "slug", "name", "color", "icon", "isDefault", "order", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user preferences such as monthly INR budget and theme.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "maxLength": 128
+        },
+        "monthlyBudget": {
+          "type": ["number", "null"],
+          "description": "Monthly spending limit in INR, or null when unset."
+        },
+        "theme": {
+          "type": "string",
+          "description": "Preferred UI color theme ('light' or 'dark').",
+          "maxLength": 10
+        },
+        "installHintDismissed": {
+          "type": "boolean",
+          "description": "Whether the iOS home-screen install tip was dismissed."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Unix epoch milliseconds when last updated."
+        }
+      },
+      "required": ["ownerId", "monthlyBudget", "theme", "installHintDismissed", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Flat top-level collection of personal INR expenses filtered by ownerId."
+    },
+    "/categories/{categoryId}": {
+      "schema": "Category",
+      "description": "Flat top-level collection of default and custom categories filtered by ownerId."
+    },
+    "/settings/{userId}": {
+      "schema": "UserSettings",
+      "description": "Per-user settings document keyed by Firebase Auth UID."
+    }
+  }
+}

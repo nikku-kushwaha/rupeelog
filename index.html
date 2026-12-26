@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>RupeeLog — Personal Expense Tracker</title>
+  <meta name="description" content="Track personal expenses in INR offline on your phone with category charts, monthly budgets, custom categories, and CSV export." />
+  <meta name="theme-color" content="#F2F6F5" id="metaThemeColor" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="RupeeLog" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+
+  <!-- Optional webfont with instant system fallback when offline -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    // Apply saved or system theme before first paint to avoid flash
+    (function () {
+      try {
+        var saved = localStorage.getItem('rupeelog_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#0A1214' : '#F2F6F5');
+      } catch (e) {}
+    })();
+  </script>
+
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">₹</span>
+        <div class="brand-text">
+          <h1>RupeeLog</h1>
+          <span class="brand-subtitle">Personal INR tracker</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button
+          id="btnInstallApp"
+          class="icon-btn hidden"
+          type="button"
+          aria-label="Install app to home screen"
+          title="Install app"
+        ></button>
+        <button
+          id="btnOpenExport"
+          class="action-pill-btn"
+          type="button"
+          aria-label="Export expenses as CSV"
+          title="Export CSV"
+        ></button>
+        <button
+          id="btnAuth"
+          class="auth-pill-btn"
+          type="button"
+          aria-label="Sign in with Google"
+          title="Sign in with Google"
+        >Sign in</button>
+        <button
+          id="btnToggleTheme"
+          class="icon-btn"
+          type="button"
+          aria-label="Toggle dark mode"
+          title="Toggle theme"
+        ></button>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <!-- Sign-in popup fallback banner (shown only if popup is blocked or in embedded preview) -->
+      <div id="authFallbackBanner" class="auth-fallback-banner hidden" role="alert">
+        <span id="authFallbackText">Pop-up sign-in was blocked.</span>
+        <a id="authFallbackLink" class="auth-fallback-link" href="#" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a>
+      </div>
+
+      <!-- Subtle iOS / offline install tip (dismissible) -->
+      <div id="installTip" class="install-tip hidden" role="status">
+        <span id="installTipText"></span>
+        <button id="btnDismissInstallTip" class="icon-btn icon-btn-sm" type="button" aria-label="Dismiss tip"></button>
+      </div>
+
+      <!-- Month Switcher -->
+      <section class="month-bar" aria-label="Select month">
+        <button id="btnPrevMonth" class="icon-btn month-nav-btn" type="button" aria-label="Previous month"></button>
+        <div class="month-center">
+          <span id="monthLabel" class="month-label">December 2026</span>
+          <button id="btnJumpToday" class="today-pill hidden" type="button">Today</button>
+        </div>
+        <button id="btnNextMonth" class="icon-btn month-nav-btn" type="button" aria-label="Next month"></button>
+      </section>
+
+      <!-- Monthly Summary Card -->
+      <section class="card summary-card" aria-label="Monthly spending summary">
+        <div class="summary-top">
+          <div>
+            <p class="summary-eyebrow">Monthly total</p>
+            <p id="monthlyTotal" class="summary-amount tabular-nums">₹0</p>
+          </div>
+          <div class="summary-badges">
+            <span id="monthlyCount" class="summary-meta-pill">0 expenses</span>
+            <span id="monthlyDelta" class="delta-pill hidden"></span>
+          </div>
+        </div>
+
+        <button id="btnOpenBudget" class="budget-block" type="button" aria-label="Set or edit monthly budget">
+          <div class="budget-header">
+            <span id="budgetTitle" class="budget-label">Monthly budget</span>
+            <span id="budgetValue" class="budget-value tabular-nums">Set limit</span>
+          </div>
+          <div id="budgetTrack" class="budget-track hidden" aria-hidden="true">
+            <div id="budgetFill" class="budget-fill"></div>
+          </div>
+          <p id="budgetSub" class="budget-sub">Tap to track spending against a monthly target</p>
+        </button>
+      </section>
+
+      <!-- Category Breakdown & Chart Card -->
+      <section class="card chart-card" aria-label="Spending by category">
+        <div class="section-head">
+          <h2>By category</h2>
+          <button id="btnManageCategories" class="text-btn" type="button">Manage</button>
+        </div>
+        <div id="donutChartContainer" class="donut-section"></div>
+        <div id="categoryBreakdown" class="breakdown-list"></div>
+      </section>
+
+      <!-- Search, Filters & Expense List -->
+      <section class="expenses-section" aria-label="Saved expenses">
+        <div class="section-head">
+          <h2>Expenses</h2>
+          <span id="filteredSummary" class="section-count tabular-nums"></span>
+        </div>
+
+        <div class="search-wrap">
+          <span id="searchIcon" class="search-icon" aria-hidden="true"></span>
+          <input
+            id="searchInput"
+            class="search-input"
+            type="search"
+            inputmode="search"
+            placeholder="Search note, category, or amount…"
+            aria-label="Search expenses"
+            autocomplete="off"
+          />
+          <button id="btnClearSearch" class="search-clear hidden" type="button" aria-label="Clear search"></button>
+        </div>
+
+        <div id="categoryChips" class="chip-strip" role="tablist" aria-label="Filter by category"></div>
+
+        <div id="expenseList" class="expense-list"></div>
+      </section>
+    </main>
+
+    <!-- Primary Floating Action Button -->
+    <button
+      id="btnFabAdd"
+      class="fab"
+      type="button"
+      aria-label="Add new expense"
+    ></button>
+  </div>
+
+  <!-- Sheet Backdrop -->
+  <div id="sheetBackdrop" class="sheet-backdrop hidden" aria-hidden="true"></div>
+
+  <!-- Add / Edit Expense Sheet -->
+  <div
+    id="expenseSheet"
+    class="bottom-sheet hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="expenseSheetTitle"
+  >
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h2 id="expenseSheetTitle">Add expense</h2>
+      <button class="icon-btn" type="button" data-close-sheet="expenseSheet" aria-label="Close"></button>
+    </div>
+    <form id="expenseForm" class="sheet-body" novalidate>
+      <input type="hidden" id="expenseIdInput" />
+
+      <label class="amount-field" for="expenseAmountInput">
+        <span class="amount-label">Amount</span>
+        <div class="amount-input-row">
+          <span class="amount-currency" aria-hidden="true">₹</span>
+          <input
+            id="expenseAmountInput"
+            class="amount-input tabular-nums"
+            type="number"
+            inputmode="decimal"
+            step="0.01"
+            min="0.01"
+            placeholder="0"
+            required
+            autocomplete="off"
+          />
+        </div>
+      </label>
+
+      <div class="field-group">
+        <div class="field-label-row">
+          <span class="field-label">Category</span>
+          <button id="btnQuickNewCategory" class="text-btn text-btn-sm" type="button">+ New category</button>
+        </div>
+        <div id="expenseCategoryGrid" class="category-picker-grid" role="radiogroup" aria-label="Choose category"></div>
+      </div>
+
+      <div class="field-row">
+        <label class="field-group" for="expenseDateInput">
+          <span class="field-label">Date</span>
+          <input id="expenseDateInput" class="text-input" type="date" required />
+        </label>
+      </div>
+
+      <label class="field-group" for="expenseNoteInput">
+        <span class="field-label">Note <span class="optional-tag">(optional)</span></span>
+        <input
+          id="expenseNoteInput"
+          class="text-input"
+          type="text"
+          maxlength="120"
+          placeholder="e.g. Lunch at Saravana Bhavan"
+          autocomplete="off"
+        />
+      </label>
+
+      <p id="expenseFormError" class="form-error hidden" role="alert"></p>
+
+      <div class="sheet-actions">
+        <button id="btnDeleteExpense" class="btn btn-danger-ghost hidden" type="button">Delete</button>
+        <button id="btnSaveExpense" class="btn btn-primary btn-grow" type="submit">Save expense</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Export CSV Sheet -->
+  <div
+    id="exportSheet"
+    class="bottom-sheet hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="exportSheetTitle"
+  >
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h2 id="exportSheetTitle">Export CSV</h2>
+      <button class="icon-btn" type="button" data-close-sheet="exportSheet" aria-label="Close"></button>
+    </div>
+    <div class="sheet-body">
+      <p class="sheet-desc">Choose which expenses to export. Amounts are formatted as plain INR numbers so Excel and Google Sheets formulas work directly.</p>
+
+      <div class="scope-options" role="radiogroup" aria-label="Export range">
+        <label class="scope-option">
+          <input type="radio" name="exportScope" value="month" checked />
+          <div class="scope-content">
+            <div class="scope-title-row">
+              <span class="scope-title" id="exportMonthOptionTitle">Selected month</span>
+              <span class="scope-amount tabular-nums" id="exportMonthTotal">₹0</span>
+            </div>
+            <span class="scope-meta" id="exportMonthMeta">0 expenses</span>
+          </div>
+        </label>
+
+        <label class="scope-option">
+          <input type="radio" name="exportScope" value="all" />
+          <div class="scope-content">
+            <div class="scope-title-row">
+              <span class="scope-title">All saved expenses</span>
+              <span class="scope-amount tabular-nums" id="exportAllTotal">₹0</span>
+            </div>
+            <span class="scope-meta" id="exportAllMeta">0 expenses</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="csv-preview-box">
+        <span class="csv-preview-label">Columns included</span>
+        <code class="csv-preview-code">Date, Category, Amount (INR), Note</code>
+      </div>
+
+      <div class="sheet-actions sheet-actions-stack">
+        <button id="btnDownloadCsv" class="btn btn-primary btn-full" type="button">Download CSV</button>
+        <button id="btnShareCsv" class="btn btn-secondary btn-full hidden" type="button">Share CSV</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Monthly Budget Sheet -->
+  <div
+    id="budgetSheet"
+    class="bottom-sheet hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="budgetSheetTitle"
+  >
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h2 id="budgetSheetTitle">Monthly budget</h2>
+      <button class="icon-btn" type="button" data-close-sheet="budgetSheet" aria-label="Close"></button>
+    </div>
+    <form id="budgetForm" class="sheet-body" novalidate>
+      <label class="amount-field" for="budgetAmountInput">
+        <span class="amount-label">Monthly limit (INR)</span>
+        <div class="amount-input-row">
+          <span class="amount-currency" aria-hidden="true">₹</span>
+          <input
+            id="budgetAmountInput"
+            class="amount-input tabular-nums"
+            type="number"
+            inputmode="numeric"
+            step="1"
+            min="1"
+            placeholder="25000"
+            autocomplete="off"
+          />
+        </div>
+      </label>
+
+      <div class="preset-chips" aria-label="Quick budget presets">
+        <button type="button" class="preset-chip" data-budget-preset="10000">₹10k</button>
+        <button type="button" class="preset-chip" data-budget-preset="20000">₹20k</button>
+        <button type="button" class="preset-chip" data-budget-preset="30000">₹30k</button>
+        <button type="button" class="preset-chip" data-budget-preset="50000">₹50k</button>
+      </div>
+
+      <p id="budgetFormError" class="form-error hidden" role="alert"></p>
+
+      <div class="sheet-actions">
+        <button id="btnClearBudget" class="btn btn-danger-ghost hidden" type="button">Remove</button>
+        <button class="btn btn-primary btn-grow" type="submit">Save budget</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Manage Categories Sheet -->
+  <div
+    id="categoriesSheet"
+    class="bottom-sheet hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="categoriesSheetTitle"
+  >
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h2 id="categoriesSheetTitle">Categories</h2>
+      <button class="icon-btn" type="button" data-close-sheet="categoriesSheet" aria-label="Close"></button>
+    </div>
+    <div class="sheet-body sheet-body-scroll">
+      <form id="categoryForm" class="category-editor-card" novalidate>
+        <input type="hidden" id="categoryEditIdInput" />
+        <div class="field-label-row">
+          <span id="categoryFormTitle" class="field-label">Add custom category</span>
+          <button id="btnCancelCategoryEdit" class="text-btn text-btn-sm hidden" type="button">Cancel</button>
+        </div>
+
+        <input
+          id="categoryNameInput"
+          class="text-input"
+          type="text"
+          maxlength="24"
+          placeholder="Category name (e.g. Rent, Chai, Pets)"
+          autocomplete="off"
+          required
+        />
+
+        <div class="picker-block">
+          <span class="mini-label">Color</span>
+          <div id="colorPicker" class="color-picker" role="radiogroup" aria-label="Choose category color"></div>
+        </div>
+
+        <div class="picker-block">
+          <span class="mini-label">Icon</span>
+          <div id="iconPicker" class="icon-picker" role="radiogroup" aria-label="Choose category icon"></div>
+        </div>
+
+        <p id="categoryFormError" class="form-error hidden" role="alert"></p>
+
+        <button id="btnSaveCategory" class="btn btn-primary btn-full" type="submit">Add category</button>
+      </form>
+
+      <div id="categoriesList" class="manage-categories-list"></div>
+    </div>
+  </div>
+
+  <!-- Toast / Snackbar -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toastMessage"></span>
+    <button id="toastAction" class="toast-action hidden" type="button"></button>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
