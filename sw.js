@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rupeelog-v4';
+const CACHE_NAME = 'rupeelog-v5';
 
 const APP_SHELL = [
   './',
