@@ -61,11 +61,14 @@ export async function ensureDefaultCategories(uid) {
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'categories');
   }
-  if (!snap.empty) return;
+
+  const existingSlugs = new Set(snap.docs.map((d) => String(d.data().slug || d.id)));
+  const missing = DEFAULT_CATEGORIES.filter((cat) => !existingSlugs.has(cat.id));
+  if (missing.length === 0) return;
 
   const batch = writeBatch(db);
   const now = Date.now();
-  for (const cat of DEFAULT_CATEGORIES) {
+  for (const cat of missing) {
     const docId = `${uid}__${cat.id}`;
     const ref = doc(db, 'categories', docId);
     batch.set(ref, {
@@ -106,7 +109,11 @@ export function subscribeUserData(uid, { onExpenses, onCategories, onSettings } 
     (snap) => {
       const items = snap.docs
         .map(normalizeCategory)
-        .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+        .sort((a, b) => {
+          if (a.id === 'other' && b.id !== 'other') return 1;
+          if (b.id === 'other' && a.id !== 'other') return -1;
+          return (a.order ?? 999) - (b.order ?? 999);
+        });
       if (items.length > 0) {
         onCategories?.(items);
       }

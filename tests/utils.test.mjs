@@ -142,3 +142,16 @@ test('state selectors aggregate monthly totals, deltas, budgets, breakdown, and 
   patchState({ searchQuery: '', selectedCategoryId: 'groceries' });
   assert.equal(getFilteredExpenses().length, 2);
 });
+
+test('DEFAULT_CATEGORIES has 18 unique built-in categories matching schema limits', () => {
+  assert.equal(DEFAULT_CATEGORIES.length, 18);
+  const ids = new Set(DEFAULT_CATEGORIES.map((c) => c.id));
+  assert.equal(ids.size, 18);
+  for (const cat of DEFAULT_CATEGORIES) {
+    assert.match(cat.id, /^[a-zA-Z0-9_-]{1,64}$/);
+    assert.ok(cat.name.length >= 1 && cat.name.length <= 24, `Invalid name: ${cat.name}`);
+    assert.match(cat.color, /^#[0-9a-fA-F]{6}$/);
+    assert.equal(cat.isDefault, true);
+  }
+  assert.equal(DEFAULT_CATEGORIES[DEFAULT_CATEGORIES.length - 1].id, 'other');
+});

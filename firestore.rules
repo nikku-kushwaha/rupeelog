@@ -54,7 +54,11 @@ service cloud.firestore {
     }
 
     function isBuiltInSlug(slug) {
-      return slug in ['food', 'groceries', 'transport', 'bills', 'shopping', 'health', 'entertainment', 'other'];
+      return slug in [
+        'food', 'groceries', 'transport', 'bills', 'shopping', 'health', 'entertainment',
+        'rent', 'fuel', 'cafe', 'recharge', 'education', 'travel', 'investments', 'insurance', 'gifts', 'self-care',
+        'other'
+      ];
     }
 
     function isValidTimestamp(ts) {

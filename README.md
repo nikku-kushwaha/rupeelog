@@ -7,7 +7,7 @@ A mobile-first, offline-ready Progressive Web App (PWA) for tracking personal ex
 - **Monthly totals** with pill month switcher and previous-month comparison
 - **Monthly budget limit** with frosted-glass progress bar and warning/over-budget alerts
 - **Interactive SVG donut chart** with active slice glow and ranked category breakdown (tap to filter expenses)
-- **Custom categories** alongside 8 defaults (`Food`, `Groceries`, `Transport`, `Bills`, `Shopping`, `Health`, `Entertainment`, `Other`)
+- **Custom categories** alongside 18 defaults (`Food`, `Groceries`, `Transport`, `Bills`, `Shopping`, `Health`, `Entertainment`, `Rent`, `Fuel`, `Tea & Cafe`, `Recharge`, `Education`, `Travel`, `Investments`, `Insurance`, `Gifts`, `Self Care`, `Other`)
 - **Search & filter** expenses by note, category, amount, or date — grouped by day with daily subtotals
 - **Edit & delete** expenses with an Undo toast
 - **Google Sign-In & real-time sync** via Firebase Auth and Firestore (owner-only Security Rules)

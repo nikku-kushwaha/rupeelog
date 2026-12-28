@@ -6,7 +6,17 @@ export const DEFAULT_CATEGORIES = [
   { id: 'shopping', name: 'Shopping', color: '#EC4899', icon: 'shopping-bag', isDefault: true, order: 4 },
   { id: 'health', name: 'Health', color: '#EF4444', icon: 'heart-pulse', isDefault: true, order: 5 },
   { id: 'entertainment', name: 'Entertainment', color: '#F59E0B', icon: 'film', isDefault: true, order: 6 },
-  { id: 'other', name: 'Other', color: '#64748B', icon: 'tag', isDefault: true, order: 7 }
+  { id: 'rent', name: 'Rent', color: '#0F766E', icon: 'home', isDefault: true, order: 7 },
+  { id: 'fuel', name: 'Fuel', color: '#EA580C', icon: 'fuel', isDefault: true, order: 8 },
+  { id: 'cafe', name: 'Tea & Cafe', color: '#B45309', icon: 'coffee', isDefault: true, order: 9 },
+  { id: 'recharge', name: 'Recharge', color: '#06B6D4', icon: 'smartphone', isDefault: true, order: 10 },
+  { id: 'education', name: 'Education', color: '#2563EB', icon: 'graduation-cap', isDefault: true, order: 11 },
+  { id: 'travel', name: 'Travel', color: '#0284C7', icon: 'plane', isDefault: true, order: 12 },
+  { id: 'investments', name: 'Investments', color: '#059669', icon: 'trending-up', isDefault: true, order: 13 },
+  { id: 'insurance', name: 'Insurance', color: '#475569', icon: 'shield-check', isDefault: true, order: 14 },
+  { id: 'gifts', name: 'Gifts', color: '#DB2777', icon: 'gift', isDefault: true, order: 15 },
+  { id: 'self-care', name: 'Self Care', color: '#D97706', icon: 'sparkles', isDefault: true, order: 16 },
+  { id: 'other', name: 'Other', color: '#64748B', icon: 'tag', isDefault: true, order: 17 }
 ];
 
 export const COLOR_PALETTE = [
@@ -18,8 +28,9 @@ export const COLOR_PALETTE = [
 export const ICON_KEYS = [
   'utensils', 'shopping-basket', 'car', 'receipt',
   'shopping-bag', 'heart-pulse', 'film', 'tag',
-  'coffee', 'home', 'zap', 'gift',
-  'book', 'plane', 'smartphone', 'briefcase'
+  'coffee', 'home', 'fuel', 'gift',
+  'graduation-cap', 'plane', 'smartphone', 'shield-check',
+  'sparkles', 'trending-up', 'book', 'briefcase'
 ];
 
 const inrWholeFormatter = new Intl.NumberFormat('en-IN', {
