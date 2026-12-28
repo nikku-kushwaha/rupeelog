@@ -1,35 +1,21 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// - Collection expenses/{expenseId} (ID: exp_<uuid>, matches ^exp_[A-Za-z0-9_-]{1,124}$) ->
-//     ownerId: string (required, immutable, == auth.uid, size 1..128)
-//     amount: number (required, > 0 && <= 1000000000)
-//     categoryId: string (required, size 1..128)
-//     date: string (required, YYYY-MM-DD calendar format, size == 10)
-//     note: string (required, size 0..120)
-//     createdAt: int (required, immutable, 0..request.time+1d)
-//     updatedAt: int (required, createdAt..request.time+1d)
-// - Collection categories/{categoryId} (ID: <uid>__<slug> for built-in defaults or cat_<uuid> for custom) ->
-//     ownerId: string (required, immutable, == auth.uid, size 1..128)
-//     slug: string (required, immutable, ^[a-zA-Z0-9_-]{1,64}$)
-//     name: string (required, size 1..24)
-//     color: string (required, #RRGGBB hex)
-//     icon: string (required, size 1..32)
-//     isDefault: bool (required, immutable; true only for built-in <uid>__<slug> IDs)
-//     order: number (required, >= 0 && <= 1000)
-//     createdAt: int (required, immutable, 0..request.time+1d)
-//     updatedAt: int (required, createdAt..request.time+1d)
-// - Collection settings/{userId} (ID: Firebase Auth UID) ->
-//     ownerId: string (required, immutable, == userId == auth.uid, size 1..128)
-//     monthlyBudget: number or null (required, null or > 0 && <= 1000000000)
-//     theme: string (required, 'light' or 'dark')
-//     installHintDismissed: bool (required)
-//     updatedAt: int (required, 0..request.time+1d)
+// - expenses/{expenseId} (ID: ^exp_[A-Za-z0-9_-]{1,124}$) ->
+//     ownerId, amount, categoryId, date, note, createdAt, updatedAt (required); paymentMode (optional for backward compatibility)
+// - incomes/{incomeId} (ID: ^inc_[A-Za-z0-9_-]{1,124}$) ->
+//     ownerId, amount, source, paymentMode, date, note, createdAt, updatedAt (required)
+// - recurring/{recurringId} (ID: ^rec_[A-Za-z0-9_-]{1,124}$) ->
+//     ownerId, title, amount, categoryId, paymentMode, dayOfMonth (1..31), note, lastPaidMonth ('' or YYYY-MM), active, createdAt, updatedAt (required)
+// - favorites/{favoriteId} (ID: ^fav_[A-Za-z0-9_-]{1,124}$) ->
+//     ownerId, label, amount, categoryId, paymentMode, note, order, createdAt, updatedAt (required)
+// - categories/{categoryId} (ID: <uid>__<slug> for 18 built-in defaults or ^cat_[A-Za-z0-9_-]{1,59}$ for custom)
+// - settings/{userId} (ID: Firebase Auth UID)
 //
-// Access Matrix:
-// - expenses/{expenseId}: get/list/delete -> owner only; create -> authenticated owner (valid exp_ ID); update -> owner only (ownerId, createdAt immutable)
-// - categories/{categoryId}: get/list -> owner only; create -> authenticated owner (default bound to <uid>__<slug> & built-in slug allowlist; custom bound to cat_ ID); update -> owner only (ownerId, slug, isDefault, createdAt immutable); delete -> owner only & isDefault == false
-// - settings/{userId}: get/create/update/delete -> owner (uid == userId) only; list -> denied; ownerId immutable
+// Access Matrix (all collections):
+// - Strictly owner-only (request.auth.uid == resource.data.ownerId, settings keyed by uid)
+// - settings list denied; default categories cannot be deleted
+// - Default deny on all other paths
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -61,19 +47,78 @@ service cloud.firestore {
       ];
     }
 
+    function isValidPaymentMode(mode) {
+      return mode is string && mode in ['upi', 'cash', 'credit_card', 'debit_card', 'net_banking'];
+    }
+
+    function isValidIncomeSource(source) {
+      return source is string && source in ['salary', 'freelance', 'business', 'investment', 'gift', 'refund', 'other'];
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.size() == 10
+        && dateStr.matches("^(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$");
+    }
+
     function isValidTimestamp(ts) {
       return ts is int && ts >= 0 && ts <= request.time.toMillis() + 86400000;
     }
 
     function isValidExpense(data) {
       return hasRequiredFields(['ownerId', 'amount', 'categoryId', 'date', 'note', 'createdAt', 'updatedAt'])
-        && hasOnlyAllowedFields(['ownerId', 'amount', 'categoryId', 'date', 'note', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'amount', 'categoryId', 'paymentMode', 'date', 'note', 'createdAt', 'updatedAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.amount is number && data.amount > 0 && data.amount <= 1000000000
         && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128
-        && data.date is string && data.date.size() == 10
-        && data.date.matches("^(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
+        && (!('paymentMode' in data) || isValidPaymentMode(data.paymentMode))
+        && isValidDateString(data.date)
         && data.note is string && data.note.size() <= 120
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt)
+        && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidIncome(data) {
+      return hasRequiredFields(['ownerId', 'amount', 'source', 'paymentMode', 'date', 'note', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'amount', 'source', 'paymentMode', 'date', 'note', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && isValidIncomeSource(data.source)
+        && isValidPaymentMode(data.paymentMode)
+        && isValidDateString(data.date)
+        && data.note is string && data.note.size() <= 120
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt)
+        && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidRecurring(data) {
+      return hasRequiredFields(['ownerId', 'title', 'amount', 'categoryId', 'paymentMode', 'dayOfMonth', 'note', 'lastPaidMonth', 'active', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'title', 'amount', 'categoryId', 'paymentMode', 'dayOfMonth', 'note', 'lastPaidMonth', 'active', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 48
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128
+        && isValidPaymentMode(data.paymentMode)
+        && data.dayOfMonth is int && data.dayOfMonth >= 1 && data.dayOfMonth <= 31
+        && data.note is string && data.note.size() <= 120
+        && data.lastPaidMonth is string && (data.lastPaidMonth == '' || data.lastPaidMonth.matches("^(19|20)[0-9]{2}-(0[1-9]|1[0-2])$"))
+        && data.active is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt)
+        && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidFavorite(data) {
+      return hasRequiredFields(['ownerId', 'label', 'amount', 'categoryId', 'paymentMode', 'note', 'order', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'label', 'amount', 'categoryId', 'paymentMode', 'note', 'order', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 28
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128
+        && isValidPaymentMode(data.paymentMode)
+        && data.note is string && data.note.size() <= 120
+        && data.order is int && data.order >= 0 && data.order <= 500
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt)
         && data.updatedAt >= data.createdAt;
@@ -116,6 +161,48 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
         && isValidExpense(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /incomes/{incomeId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && incomeId.size() <= 128
+        && incomeId.matches("^inc_[A-Za-z0-9_-]{1,124}$")
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidIncome(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidIncome(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /recurring/{recurringId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && recurringId.size() <= 128
+        && recurringId.matches("^rec_[A-Za-z0-9_-]{1,124}$")
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidRecurring(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidRecurring(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /favorites/{favoriteId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && favoriteId.size() <= 128
+        && favoriteId.matches("^fav_[A-Za-z0-9_-]{1,124}$")
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidFavorite(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidFavorite(request.resource.data);
       allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
     }
 

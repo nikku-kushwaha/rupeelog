@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>RupeeLog — Personal Expense Tracker</title>
-  <meta name="description" content="Track personal expenses in INR offline on your phone with category charts, monthly budgets, custom categories, and CSV export." />
+  <meta name="description" content="Track personal expenses & income in INR with category & trend charts, payment modes, recurring bills, favorites, smart entry, CSV import/export, and PDF reports." />
   <meta name="theme-color" content="#F2F6F5" id="metaThemeColor" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -16,13 +16,11 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
 
-  <!-- Optional webfont with instant system fallback when offline -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <script>
-    // Apply saved or system theme before first paint to avoid flash
     (function () {
       try {
         var saved = localStorage.getItem('rupeelog_theme');
@@ -53,171 +51,262 @@
           <h1>RupeeLog</h1>
           <span class="brand-subtitle">Personal INR tracker</span>
         </div>
+        <span id="syncPill" class="sync-pill is-idle hidden" role="status" aria-live="polite" title="Sync status"></span>
       </div>
       <div class="header-actions">
-        <button
-          id="btnInstallApp"
-          class="icon-btn hidden"
-          type="button"
-          aria-label="Install app to home screen"
-          title="Install app"
-        ></button>
-        <button
-          id="btnOpenExport"
-          class="action-pill-btn"
-          type="button"
-          aria-label="Export expenses as CSV"
-          title="Export CSV"
-        ></button>
-        <button
-          id="btnAuth"
-          class="auth-pill-btn"
-          type="button"
-          aria-label="Sign in with Google"
-          title="Sign in with Google"
-        >Sign in</button>
-        <button
-          id="btnToggleTheme"
-          class="icon-btn"
-          type="button"
-          aria-label="Toggle dark mode"
-          title="Toggle theme"
-        ></button>
+        <button id="btnInstallApp" class="icon-btn hidden" type="button" aria-label="Install app" title="Install app"></button>
+        <button id="btnOpenRecurring" class="icon-btn desktop-only-btn" type="button" aria-label="Recurring bills" title="Recurring bills"></button>
+        <button id="btnOpenExport" class="action-pill-btn" type="button" aria-label="Export, import, and reports" title="Export & Reports"></button>
+        <button id="btnAuth" class="auth-pill-btn" type="button" aria-label="Sign in with Google" title="Sign in with Google">Sign in</button>
+        <button id="btnToggleTheme" class="icon-btn" type="button" aria-label="Toggle dark mode" title="Toggle theme"></button>
       </div>
     </header>
 
     <main class="app-main">
-      <!-- Sign-in popup fallback banner (shown only if popup is blocked or in embedded preview) -->
+      <!-- Sign-in popup fallback banner -->
       <div id="authFallbackBanner" class="auth-fallback-banner hidden" role="alert">
         <span id="authFallbackText">Pop-up sign-in was blocked.</span>
         <a id="authFallbackLink" class="auth-fallback-link" href="#" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a>
       </div>
 
-      <!-- Subtle iOS / offline install tip (dismissible) -->
+      <!-- Subtle iOS install tip -->
       <div id="installTip" class="install-tip hidden" role="status">
         <span id="installTipText"></span>
         <button id="btnDismissInstallTip" class="icon-btn icon-btn-sm" type="button" aria-label="Dismiss tip"></button>
       </div>
 
-      <!-- Month Switcher -->
-      <section class="month-bar" aria-label="Select month">
-        <button id="btnPrevMonth" class="icon-btn month-nav-btn" type="button" aria-label="Previous month"></button>
-        <div class="month-center">
-          <span id="monthLabel" class="month-label">December 2026</span>
-          <button id="btnJumpToday" class="today-pill hidden" type="button">Today</button>
+      <!-- Month Switcher + Date Range Filter -->
+      <section class="controls-bar" aria-label="Period selector">
+        <div class="month-bar">
+          <button id="btnPrevMonth" class="icon-btn month-nav-btn" type="button" aria-label="Previous month"></button>
+          <div class="month-center">
+            <span id="monthLabel" class="month-label">December 2026</span>
+            <button id="btnJumpToday" class="today-pill hidden" type="button">Today</button>
+          </div>
+          <button id="btnNextMonth" class="icon-btn month-nav-btn" type="button" aria-label="Next month"></button>
         </div>
-        <button id="btnNextMonth" class="icon-btn month-nav-btn" type="button" aria-label="Next month"></button>
+
+        <div class="range-strip" role="tablist" aria-label="Date range">
+          <button type="button" class="range-chip is-active" data-range-mode="month">Month</button>
+          <button type="button" class="range-chip" data-range-mode="week">This week</button>
+          <button type="button" class="range-chip" data-range-mode="last30">30 days</button>
+          <button type="button" class="range-chip" data-range-mode="custom">Custom</button>
+        </div>
+
+        <div id="customRangeRow" class="custom-range-row hidden">
+          <label class="range-date-label">
+            <span>From</span>
+            <input id="customStartInput" type="date" class="range-date-input" />
+          </label>
+          <label class="range-date-label">
+            <span>To</span>
+            <input id="customEndInput" type="date" class="range-date-input" />
+          </label>
+        </div>
       </section>
 
-      <!-- Monthly Summary Card -->
-      <section class="card summary-card" aria-label="Monthly spending summary">
-        <div class="summary-top">
-          <div>
-            <p class="summary-eyebrow">Monthly total</p>
-            <p id="monthlyTotal" class="summary-amount tabular-nums">₹0</p>
-          </div>
-          <div class="summary-badges">
-            <span id="monthlyCount" class="summary-meta-pill">0 expenses</span>
-            <span id="monthlyDelta" class="delta-pill hidden"></span>
-          </div>
+      <!-- Responsive 2-column dashboard grid on tablet/desktop -->
+      <div class="dashboard-grid">
+        <!-- Primary Overview Column -->
+        <div class="grid-col grid-col-overview">
+          <!-- Hero Summary Card (Expenses + Income + Net Savings + Budget) -->
+          <section class="card summary-card" aria-label="Monthly financial summary">
+            <div class="summary-top">
+              <div>
+                <p id="summaryEyebrow" class="summary-eyebrow">Monthly expenses</p>
+                <p id="monthlyTotal" class="summary-amount tabular-nums">₹0</p>
+              </div>
+              <div class="summary-badges">
+                <span id="monthlyCount" class="summary-meta-pill">0 entries</span>
+                <span id="monthlyDelta" class="delta-pill hidden"></span>
+              </div>
+            </div>
+
+            <div class="cashflow-strip">
+              <button type="button" id="btnQuickIncome" class="cashflow-cell">
+                <span class="cashflow-label">Income</span>
+                <span id="summaryIncome" class="cashflow-val is-income tabular-nums">₹0</span>
+              </button>
+              <div class="cashflow-divider" aria-hidden="true"></div>
+              <div class="cashflow-cell">
+                <span class="cashflow-label">Net savings</span>
+                <span id="summaryNetSavings" class="cashflow-val tabular-nums">₹0</span>
+              </div>
+              <div class="cashflow-divider" aria-hidden="true"></div>
+              <div class="cashflow-cell">
+                <span class="cashflow-label">Saved rate</span>
+                <span id="summarySavingsRate" class="cashflow-val tabular-nums">—</span>
+              </div>
+            </div>
+
+            <button id="btnOpenBudget" class="budget-block" type="button" aria-label="Set or edit monthly budget">
+              <div class="budget-header">
+                <span id="budgetTitle" class="budget-label">Monthly budget</span>
+                <span id="budgetValue" class="budget-value tabular-nums">Set limit</span>
+              </div>
+              <div id="budgetTrack" class="budget-track hidden" aria-hidden="true">
+                <div id="budgetFill" class="budget-fill"></div>
+              </div>
+              <p id="budgetSub" class="budget-sub">Tap to track spending against a monthly target</p>
+            </button>
+          </section>
+
+          <!-- Spending Insights Card -->
+          <section class="card insights-card" aria-label="Spending insights">
+            <div class="section-head">
+              <h2>Insights</h2>
+              <span id="insightPeriodTag" class="section-count"></span>
+            </div>
+            <div class="insights-metrics">
+              <div class="insight-box">
+                <span class="insight-label">Daily avg</span>
+                <span id="insightDailyAvg" class="insight-value tabular-nums">₹0</span>
+              </div>
+              <div class="insight-box">
+                <span id="insightProjLabel" class="insight-label">Projected</span>
+                <span id="insightProjected" class="insight-value tabular-nums">₹0</span>
+              </div>
+              <div class="insight-box">
+                <span class="insight-label">Top day</span>
+                <span id="insightTopDay" class="insight-value tabular-nums">—</span>
+              </div>
+            </div>
+            <div id="topExpensesList" class="top-expenses-list"></div>
+          </section>
+
+          <!-- Breakdown Card (By Category | By Payment) -->
+          <section class="card chart-card" aria-label="Spending breakdown">
+            <div class="section-head">
+              <div class="seg-toggle" role="tablist" aria-label="Breakdown mode">
+                <button type="button" class="seg-btn is-active" data-chart-tab="category">Category</button>
+                <button type="button" class="seg-btn" data-chart-tab="payment">Payment</button>
+              </div>
+              <button id="btnManageCategories" class="text-btn" type="button">Manage</button>
+            </div>
+            <div id="donutChartContainer" class="donut-section"></div>
+            <div id="categoryBreakdown" class="breakdown-list"></div>
+          </section>
+
+          <!-- Monthly / Yearly Trend Chart Card -->
+          <section class="card trend-card" aria-label="Monthly and yearly trend chart">
+            <div class="section-head">
+              <h2>Trend</h2>
+              <div class="seg-toggle seg-toggle-sm" role="tablist" aria-label="Trend period">
+                <button type="button" class="seg-btn is-active" data-trend-range="6m">6M</button>
+                <button type="button" class="seg-btn" data-trend-range="12m">12M</button>
+              </div>
+            </div>
+            <div id="trendChartContainer" class="trend-container"></div>
+          </section>
         </div>
 
-        <button id="btnOpenBudget" class="budget-block" type="button" aria-label="Set or edit monthly budget">
-          <div class="budget-header">
-            <span id="budgetTitle" class="budget-label">Monthly budget</span>
-            <span id="budgetValue" class="budget-value tabular-nums">Set limit</span>
-          </div>
-          <div id="budgetTrack" class="budget-track hidden" aria-hidden="true">
-            <div id="budgetFill" class="budget-fill"></div>
-          </div>
-          <p id="budgetSub" class="budget-sub">Tap to track spending against a monthly target</p>
-        </button>
-      </section>
+        <!-- Secondary Activity Column -->
+        <div class="grid-col grid-col-activity">
+          <!-- Smart Quick Entry -->
+          <section class="card smart-entry-card" aria-label="Smart quick entry">
+            <form id="smartEntryForm" class="smart-entry-form" novalidate>
+              <span id="smartEntryIcon" class="smart-entry-icon" aria-hidden="true"></span>
+              <input
+                id="smartEntryInput"
+                class="smart-entry-input"
+                type="text"
+                maxlength="140"
+                placeholder="Quick add: e.g. 250 lunch upi  or  45000 salary"
+                aria-label="Smart quick entry"
+                autocomplete="off"
+              />
+              <button id="btnSmartSave" class="smart-save-btn hidden" type="submit">Add</button>
+            </form>
+            <div id="smartPreview" class="smart-preview hidden"></div>
+          </section>
 
-      <!-- Category Breakdown & Chart Card -->
-      <section class="card chart-card" aria-label="Spending by category">
-        <div class="section-head">
-          <h2>By category</h2>
-          <button id="btnManageCategories" class="text-btn" type="button">Manage</button>
+          <!-- Quick-Add Favorites Strip -->
+          <section class="favorites-section" aria-label="Quick-add favorites">
+            <div class="section-head section-head-compact">
+              <h2>Favorites</h2>
+              <button id="btnManageFavorites" class="text-btn text-btn-sm" type="button">Manage</button>
+            </div>
+            <div id="favoritesStrip" class="favorites-strip"></div>
+          </section>
+
+          <!-- Recurring Bills Due Reminder Card -->
+          <section id="recurringCard" class="card recurring-card" aria-label="Recurring expenses">
+            <div class="section-head">
+              <h2 class="head-with-icon"><span id="recurringTitleIcon" aria-hidden="true"></span>Recurring bills</h2>
+              <button id="btnManageRecurring" class="text-btn text-btn-sm" type="button">Manage</button>
+            </div>
+            <div id="recurringDueList" class="recurring-due-list"></div>
+          </section>
+
+          <!-- Ledger Section (Search + Filters + List) -->
+          <section class="expenses-section" aria-label="Transactions ledger">
+            <div class="section-head">
+              <h2>Transactions</h2>
+              <span id="filteredSummary" class="section-count tabular-nums"></span>
+            </div>
+
+            <div class="filter-toolbar">
+              <div class="seg-toggle seg-toggle-sm" role="tablist" aria-label="Entry type">
+                <button type="button" class="seg-btn is-active" data-entry-type="all">All</button>
+                <button type="button" class="seg-btn" data-entry-type="expense">Expense</button>
+                <button type="button" class="seg-btn" data-entry-type="income">Income</button>
+              </div>
+              <div class="search-wrap search-wrap-grow">
+                <span id="searchIcon" class="search-icon" aria-hidden="true"></span>
+                <input
+                  id="searchInput"
+                  class="search-input"
+                  type="search"
+                  inputmode="search"
+                  placeholder="Search note, mode, ₹…"
+                  aria-label="Search transactions"
+                  autocomplete="off"
+                />
+                <button id="btnClearSearch" class="search-clear hidden" type="button" aria-label="Clear search"></button>
+              </div>
+            </div>
+
+            <div id="categoryChips" class="chip-strip" role="tablist" aria-label="Filter by category"></div>
+            <div id="paymentChips" class="chip-strip chip-strip-sm" role="tablist" aria-label="Filter by payment mode"></div>
+
+            <div id="expenseList" class="expense-list"></div>
+          </section>
         </div>
-        <div id="donutChartContainer" class="donut-section"></div>
-        <div id="categoryBreakdown" class="breakdown-list"></div>
-      </section>
-
-      <!-- Search, Filters & Expense List -->
-      <section class="expenses-section" aria-label="Saved expenses">
-        <div class="section-head">
-          <h2>Expenses</h2>
-          <span id="filteredSummary" class="section-count tabular-nums"></span>
-        </div>
-
-        <div class="search-wrap">
-          <span id="searchIcon" class="search-icon" aria-hidden="true"></span>
-          <input
-            id="searchInput"
-            class="search-input"
-            type="search"
-            inputmode="search"
-            placeholder="Search note, category, or amount…"
-            aria-label="Search expenses"
-            autocomplete="off"
-          />
-          <button id="btnClearSearch" class="search-clear hidden" type="button" aria-label="Clear search"></button>
-        </div>
-
-        <div id="categoryChips" class="chip-strip" role="tablist" aria-label="Filter by category"></div>
-
-        <div id="expenseList" class="expense-list"></div>
-      </section>
+      </div>
     </main>
 
     <!-- Primary Floating Action Button -->
-    <button
-      id="btnFabAdd"
-      class="fab"
-      type="button"
-      aria-label="Add new expense"
-    ></button>
+    <button id="btnFabAdd" class="fab" type="button" aria-label="Add new entry"></button>
   </div>
 
   <!-- Sheet Backdrop -->
   <div id="sheetBackdrop" class="sheet-backdrop hidden" aria-hidden="true"></div>
 
-  <!-- Add / Edit Expense Sheet -->
-  <div
-    id="expenseSheet"
-    class="bottom-sheet hidden"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="expenseSheetTitle"
-  >
+  <!-- Add / Edit Expense or Income Sheet -->
+  <div id="expenseSheet" class="bottom-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="expenseSheetTitle">
     <div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-header">
-      <h2 id="expenseSheetTitle">Add expense</h2>
+      <h2 id="expenseSheetTitle">Add entry</h2>
       <button class="icon-btn" type="button" data-close-sheet="expenseSheet" aria-label="Close"></button>
     </div>
-    <form id="expenseForm" class="sheet-body" novalidate>
+    <form id="expenseForm" class="sheet-body sheet-body-scroll" novalidate>
       <input type="hidden" id="expenseIdInput" />
+      <input type="hidden" id="entryKindInput" value="expense" />
+
+      <div id="entryKindToggle" class="seg-toggle seg-toggle-full" role="tablist" aria-label="Entry type">
+        <button type="button" class="seg-btn is-active" data-form-kind="expense">Expense</button>
+        <button type="button" class="seg-btn" data-form-kind="income">Income</button>
+      </div>
 
       <label class="amount-field" for="expenseAmountInput">
         <span class="amount-label">Amount</span>
         <div class="amount-input-row">
           <span class="amount-currency" aria-hidden="true">₹</span>
-          <input
-            id="expenseAmountInput"
-            class="amount-input tabular-nums"
-            type="number"
-            inputmode="decimal"
-            step="0.01"
-            min="0.01"
-            placeholder="0"
-            required
-            autocomplete="off"
-          />
+          <input id="expenseAmountInput" class="amount-input tabular-nums" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0" required autocomplete="off" />
         </div>
       </label>
 
-      <div class="field-group">
+      <div id="expenseCategoryGroup" class="field-group">
         <div class="field-label-row">
           <span class="field-label">Category</span>
           <button id="btnQuickNewCategory" class="text-btn text-btn-sm" type="button">+ New category</button>
@@ -225,23 +314,29 @@
         <div id="expenseCategoryGrid" class="category-picker-grid" role="radiogroup" aria-label="Choose category"></div>
       </div>
 
-      <div class="field-row">
-        <label class="field-group" for="expenseDateInput">
-          <span class="field-label">Date</span>
-          <input id="expenseDateInput" class="text-input" type="date" required />
-        </label>
+      <div id="incomeSourceGroup" class="field-group hidden">
+        <span class="field-label">Income source</span>
+        <div id="incomeSourceGrid" class="source-picker-grid" role="radiogroup" aria-label="Choose income source"></div>
       </div>
+
+      <div class="field-group">
+        <span class="field-label">Payment mode</span>
+        <div id="paymentModeGrid" class="mode-picker-row" role="radiogroup" aria-label="Choose payment mode"></div>
+      </div>
+
+      <label class="field-group" for="expenseDateInput">
+        <span class="field-label">Date</span>
+        <input id="expenseDateInput" class="text-input" type="date" required />
+      </label>
 
       <label class="field-group" for="expenseNoteInput">
         <span class="field-label">Note <span class="optional-tag">(optional)</span></span>
-        <input
-          id="expenseNoteInput"
-          class="text-input"
-          type="text"
-          maxlength="120"
-          placeholder="e.g. Lunch at Saravana Bhavan"
-          autocomplete="off"
-        />
+        <input id="expenseNoteInput" class="text-input" type="text" maxlength="120" placeholder="e.g. Lunch at Saravana Bhavan" autocomplete="off" />
+      </label>
+
+      <label id="saveAsFavRow" class="checkbox-row" for="saveAsFavCheckbox">
+        <input type="checkbox" id="saveAsFavCheckbox" />
+        <span>Save as 1-tap favorite shortcut</span>
       </label>
 
       <p id="expenseFormError" class="form-error hidden" role="alert"></p>
@@ -253,31 +348,25 @@
     </form>
   </div>
 
-  <!-- Export CSV Sheet -->
-  <div
-    id="exportSheet"
-    class="bottom-sheet hidden"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="exportSheetTitle"
-  >
+  <!-- Export, PDF Report & Import Sheet -->
+  <div id="exportSheet" class="bottom-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="exportSheetTitle">
     <div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-header">
-      <h2 id="exportSheetTitle">Export CSV</h2>
+      <h2 id="exportSheetTitle">Export & Reports</h2>
       <button class="icon-btn" type="button" data-close-sheet="exportSheet" aria-label="Close"></button>
     </div>
-    <div class="sheet-body">
-      <p class="sheet-desc">Choose which expenses to export. Amounts are formatted as plain INR numbers so Excel and Google Sheets formulas work directly.</p>
+    <div class="sheet-body sheet-body-scroll">
+      <p class="sheet-desc">Export your ledger as spreadsheet-ready CSV, print/save a PDF report, or bulk import past expenses from a CSV file.</p>
 
       <div class="scope-options" role="radiogroup" aria-label="Export range">
         <label class="scope-option">
           <input type="radio" name="exportScope" value="month" checked />
           <div class="scope-content">
             <div class="scope-title-row">
-              <span class="scope-title" id="exportMonthOptionTitle">Selected month</span>
+              <span class="scope-title" id="exportMonthOptionTitle">Active period</span>
               <span class="scope-amount tabular-nums" id="exportMonthTotal">₹0</span>
             </div>
-            <span class="scope-meta" id="exportMonthMeta">0 expenses</span>
+            <span class="scope-meta" id="exportMonthMeta">0 entries</span>
           </div>
         </label>
 
@@ -285,34 +374,118 @@
           <input type="radio" name="exportScope" value="all" />
           <div class="scope-content">
             <div class="scope-title-row">
-              <span class="scope-title">All saved expenses</span>
+              <span class="scope-title">All saved entries</span>
               <span class="scope-amount tabular-nums" id="exportAllTotal">₹0</span>
             </div>
-            <span class="scope-meta" id="exportAllMeta">0 expenses</span>
+            <span class="scope-meta" id="exportAllMeta">0 entries</span>
           </div>
         </label>
       </div>
 
       <div class="csv-preview-box">
-        <span class="csv-preview-label">Columns included</span>
-        <code class="csv-preview-code">Date, Category, Amount (INR), Note</code>
+        <span class="csv-preview-label">CSV columns</span>
+        <code class="csv-preview-code">Date, Type, Category / Source, Payment Mode, Amount (INR), Note</code>
       </div>
 
       <div class="sheet-actions sheet-actions-stack">
         <button id="btnDownloadCsv" class="btn btn-primary btn-full" type="button">Download CSV</button>
         <button id="btnShareCsv" class="btn btn-secondary btn-full hidden" type="button">Share CSV</button>
+        <button id="btnPrintPdf" class="btn btn-secondary btn-full" type="button">Save / Print PDF Report</button>
+        <button id="btnOpenImport" class="btn btn-secondary btn-full" type="button">Import CSV Expenses</button>
       </div>
     </div>
   </div>
 
+  <!-- CSV Import Sheet -->
+  <div id="importSheet" class="bottom-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="importSheetTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h2 id="importSheetTitle">Import CSV</h2>
+      <button class="icon-btn" type="button" data-close-sheet="importSheet" aria-label="Close"></button>
+    </div>
+    <div class="sheet-body sheet-body-scroll">
+      <p class="sheet-desc">Upload a RupeeLog CSV or bank statement CSV containing at least <strong>Date</strong> and <strong>Amount</strong> columns. Duplicate entries are automatically skipped.</p>
+
+      <label class="file-drop-zone" for="csvFileInput">
+        <span id="importDropIcon" aria-hidden="true"></span>
+        <span id="importFileLabel">Choose a .csv file</span>
+        <input id="csvFileInput" type="file" accept=".csv,text/csv" class="hidden" />
+      </label>
+
+      <div id="importSummaryBox" class="import-summary-box hidden"></div>
+      <div id="importPreviewList" class="import-preview-list hidden"></div>
+      <p id="importError" class="form-error hidden" role="alert"></p>
+
+      <div class="sheet-actions">
+        <button id="btnCommitImport" class="btn btn-primary btn-full" type="button" disabled>Import expenses</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recurring Expenses Sheet -->
+  <div id="recurringSheet" class="bottom-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="recurringSheetTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h2 id="recurringSheetTitle">Recurring bills</h2>
+      <button class="icon-btn" type="button" data-close-sheet="recurringSheet" aria-label="Close"></button>
+    </div>
+    <div class="sheet-body sheet-body-scroll">
+      <form id="recurringForm" class="category-editor-card" novalidate>
+        <input type="hidden" id="recurringEditId" />
+        <div class="field-label-row">
+          <span id="recurringFormTitle" class="field-label">Add monthly bill</span>
+          <button id="btnCancelRecurringEdit" class="text-btn text-btn-sm hidden" type="button">Cancel</button>
+        </div>
+
+        <input id="recurringTitleInput" class="text-input" type="text" maxlength="48" placeholder="Name (e.g. House Rent, SIP, Wi-Fi)" required autocomplete="off" />
+
+        <div class="two-col-inputs">
+          <input id="recurringAmountInput" class="text-input tabular-nums" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount ₹" required />
+          <input id="recurringDayInput" class="text-input tabular-nums" type="number" inputmode="numeric" min="1" max="31" placeholder="Day (1–31)" value="1" required />
+        </div>
+
+        <div class="two-col-inputs">
+          <select id="recurringCategorySelect" class="text-input" aria-label="Category"></select>
+          <select id="recurringModeSelect" class="text-input" aria-label="Payment mode"></select>
+        </div>
+
+        <input id="recurringNoteInput" class="text-input" type="text" maxlength="120" placeholder="Optional note" autocomplete="off" />
+        <p id="recurringFormError" class="form-error hidden" role="alert"></p>
+        <button id="btnSaveRecurring" class="btn btn-primary btn-full" type="submit">Add recurring bill</button>
+      </form>
+
+      <div id="recurringManageList" class="manage-categories-list"></div>
+    </div>
+  </div>
+
+  <!-- Favorites Sheet -->
+  <div id="favoritesSheet" class="bottom-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="favoritesSheetTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h2 id="favoritesSheetTitle">Quick-add favorites</h2>
+      <button class="icon-btn" type="button" data-close-sheet="favoritesSheet" aria-label="Close"></button>
+    </div>
+    <div class="sheet-body sheet-body-scroll">
+      <form id="favoriteForm" class="category-editor-card" novalidate>
+        <span class="field-label">Add 1-tap shortcut</span>
+        <div class="two-col-inputs">
+          <input id="favLabelInput" class="text-input" type="text" maxlength="28" placeholder="Label (e.g. Chai)" required autocomplete="off" />
+          <input id="favAmountInput" class="text-input tabular-nums" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Amount ₹" required />
+        </div>
+        <div class="two-col-inputs">
+          <select id="favCategorySelect" class="text-input" aria-label="Category"></select>
+          <select id="favModeSelect" class="text-input" aria-label="Payment mode"></select>
+        </div>
+        <p id="favFormError" class="form-error hidden" role="alert"></p>
+        <button class="btn btn-primary btn-full" type="submit">Add favorite</button>
+      </form>
+
+      <div id="favoritesManageList" class="manage-categories-list"></div>
+    </div>
+  </div>
+
   <!-- Monthly Budget Sheet -->
-  <div
-    id="budgetSheet"
-    class="bottom-sheet hidden"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="budgetSheetTitle"
-  >
+  <div id="budgetSheet" class="bottom-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="budgetSheetTitle">
     <div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-header">
       <h2 id="budgetSheetTitle">Monthly budget</h2>
@@ -323,16 +496,7 @@
         <span class="amount-label">Monthly limit (INR)</span>
         <div class="amount-input-row">
           <span class="amount-currency" aria-hidden="true">₹</span>
-          <input
-            id="budgetAmountInput"
-            class="amount-input tabular-nums"
-            type="number"
-            inputmode="numeric"
-            step="1"
-            min="1"
-            placeholder="25000"
-            autocomplete="off"
-          />
+          <input id="budgetAmountInput" class="amount-input tabular-nums" type="number" inputmode="numeric" step="1" min="1" placeholder="25000" autocomplete="off" />
         </div>
       </label>
 
@@ -353,13 +517,7 @@
   </div>
 
   <!-- Manage Categories Sheet -->
-  <div
-    id="categoriesSheet"
-    class="bottom-sheet hidden"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="categoriesSheetTitle"
-  >
+  <div id="categoriesSheet" class="bottom-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="categoriesSheetTitle">
     <div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-header">
       <h2 id="categoriesSheetTitle">Categories</h2>
@@ -373,15 +531,7 @@
           <button id="btnCancelCategoryEdit" class="text-btn text-btn-sm hidden" type="button">Cancel</button>
         </div>
 
-        <input
-          id="categoryNameInput"
-          class="text-input"
-          type="text"
-          maxlength="24"
-          placeholder="Category name (e.g. Rent, Chai, Pets)"
-          autocomplete="off"
-          required
-        />
+        <input id="categoryNameInput" class="text-input" type="text" maxlength="24" placeholder="Category name (e.g. Pets, Subscriptions)" autocomplete="off" required />
 
         <div class="picker-block">
           <span class="mini-label">Color</span>
@@ -407,6 +557,9 @@
     <span id="toastMessage"></span>
     <button id="toastAction" class="toast-action hidden" type="button"></button>
   </div>
+
+  <!-- Print-only PDF Report Container -->
+  <section id="printReport" class="print-report" aria-hidden="true"></section>
 
   <script type="module" src="./js/app.js"></script>
 </body>

@@ -19,6 +19,24 @@ export const DEFAULT_CATEGORIES = [
   { id: 'other', name: 'Other', color: '#64748B', icon: 'tag', isDefault: true, order: 17 }
 ];
 
+export const PAYMENT_MODES = [
+  { id: 'upi', label: 'UPI', shortLabel: 'UPI', color: '#0D9488', icon: 'smartphone' },
+  { id: 'cash', label: 'Cash', shortLabel: 'Cash', color: '#16A34A', icon: 'banknote' },
+  { id: 'credit_card', label: 'Credit Card', shortLabel: 'Credit', color: '#F59E0B', icon: 'credit-card' },
+  { id: 'debit_card', label: 'Debit Card', shortLabel: 'Debit', color: '#3B82F6', icon: 'credit-card' },
+  { id: 'net_banking', label: 'NetBanking', shortLabel: 'Bank', color: '#64748B', icon: 'landmark' }
+];
+
+export const INCOME_SOURCES = [
+  { id: 'salary', label: 'Salary', color: '#10B981', icon: 'briefcase' },
+  { id: 'freelance', label: 'Freelance', color: '#0EA5E9', icon: 'zap' },
+  { id: 'business', label: 'Business', color: '#0D9488', icon: 'trending-up' },
+  { id: 'investment', label: 'Returns', color: '#059669', icon: 'landmark' },
+  { id: 'gift', label: 'Gift', color: '#EC4899', icon: 'gift' },
+  { id: 'refund', label: 'Refund', color: '#F59E0B', icon: 'rotate-ccw' },
+  { id: 'other', label: 'Other', color: '#64748B', icon: 'tag' }
+];
+
 export const COLOR_PALETTE = [
   '#FF6B4A', '#F97316', '#F59E0B', '#10B981',
   '#0D9488', '#0EA5E9', '#3B82F6', '#475569',
@@ -32,6 +50,14 @@ export const ICON_KEYS = [
   'graduation-cap', 'plane', 'smartphone', 'shield-check',
   'sparkles', 'trending-up', 'book', 'briefcase'
 ];
+
+export function getPaymentModeMeta(modeId) {
+  return PAYMENT_MODES.find((m) => m.id === modeId) || PAYMENT_MODES[0];
+}
+
+export function getIncomeSourceMeta(sourceId) {
+  return INCOME_SOURCES.find((s) => s.id === sourceId) || INCOME_SOURCES[INCOME_SOURCES.length - 1];
+}
 
 const inrWholeFormatter = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -50,6 +76,10 @@ const inrPaiseFormatter = new Intl.NumberFormat('en-IN', {
 const monthLabelFormatter = new Intl.DateTimeFormat('en-IN', {
   month: 'long',
   year: 'numeric'
+});
+
+const shortMonthFormatter = new Intl.DateTimeFormat('en-IN', {
+  month: 'short'
 });
 
 const shortDateFormatter = new Intl.DateTimeFormat('en-IN', {
@@ -123,6 +153,25 @@ export function parseLocalDate(isoDate) {
   return new Date(Number(y), Number(m) - 1, Number(d));
 }
 
+export function shiftDays(isoDate, delta) {
+  const d = parseLocalDate(isoDate);
+  if (Number.isNaN(d.getTime())) return getTodayISO();
+  d.setDate(d.getDate() + delta);
+  return getTodayISO(d);
+}
+
+export function getDaysInMonth(monthKey) {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(monthKey || ''));
+  if (!match) return 30;
+  return new Date(Number(match[1]), Number(match[2]), 0).getDate();
+}
+
+export function getDueDateForMonth(monthKey, dayOfMonth) {
+  const maxDay = getDaysInMonth(monthKey);
+  const clamped = Math.min(maxDay, Math.max(1, Math.trunc(Number(dayOfMonth) || 1)));
+  return `${monthKey}-${pad2(clamped)}`;
+}
+
 export function getMonthKey(input = new Date()) {
   if (typeof input === 'string') {
     const match = /^(\d{4})-(\d{2})/.exec(input);
@@ -154,6 +203,13 @@ export function formatMonthLabel(monthKey) {
   return monthLabelFormatter.format(d);
 }
 
+export function formatShortMonth(monthKey) {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(monthKey || ''));
+  if (!match) return String(monthKey || '');
+  const d = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+  return shortMonthFormatter.format(d);
+}
+
 export function formatDateHeading(isoDate, todayISO = getTodayISO()) {
   const date = parseLocalDate(isoDate);
   const today = parseLocalDate(todayISO);
@@ -171,6 +227,29 @@ export function formatShortDate(isoDate) {
   const date = parseLocalDate(isoDate);
   if (Number.isNaN(date.getTime())) return String(isoDate || '');
   return shortDateFormatter.format(date);
+}
+
+export function getDateRangeBounds(mode, currentMonth, customStart = '', customEnd = '', todayISO = getTodayISO()) {
+  if (mode === 'week') {
+    const today = parseLocalDate(todayISO);
+    const day = today.getDay(); // 0=Sun..6=Sat
+    const diffToMon = day === 0 ? -6 : 1 - day;
+    const start = shiftDays(todayISO, diffToMon);
+    return { start, end: todayISO, label: 'This week' };
+  }
+  if (mode === 'last30') {
+    return { start: shiftDays(todayISO, -29), end: todayISO, label: 'Last 30 days' };
+  }
+  if (mode === 'custom' && /^\d{4}-\d{2}-\d{2}$/.test(customStart) && /^\d{4}-\d{2}-\d{2}$/.test(customEnd)) {
+    const [start, end] = customStart <= customEnd ? [customStart, customEnd] : [customEnd, customStart];
+    return { start, end, label: `${formatShortDate(start)} – ${formatShortDate(end)}` };
+  }
+  const days = getDaysInMonth(currentMonth);
+  return {
+    start: `${currentMonth}-01`,
+    end: `${currentMonth}-${pad2(days)}`,
+    label: formatMonthLabel(currentMonth)
+  };
 }
 
 export function escapeCsvField(value, { neutralizeFormula = true } = {}) {
@@ -204,6 +283,300 @@ export function buildExpensesCsv(expenses, categoriesMap = new Map()) {
   });
 
   return `\uFEFF${[header, ...rows].join('\r\n')}\r\n`;
+}
+
+export function buildLedgerCsv(expenses, incomes = [], categoriesMap = new Map()) {
+  const header = ['Date', 'Type', 'Category / Source', 'Payment Mode', 'Amount (INR)', 'Note'].join(',');
+  const combined = [
+    ...expenses.map((e) => ({
+      date: e.date || '',
+      type: 'Expense',
+      label: categoriesMap.get(e.categoryId)?.name || 'Other',
+      mode: getPaymentModeMeta(e.paymentMode).label,
+      amount: e.amount,
+      note: e.note || '',
+      createdAt: e.createdAt || 0
+    })),
+    ...incomes.map((inc) => ({
+      date: inc.date || '',
+      type: 'Income',
+      label: getIncomeSourceMeta(inc.source).label,
+      mode: getPaymentModeMeta(inc.paymentMode).label,
+      amount: inc.amount,
+      note: inc.note || '',
+      createdAt: inc.createdAt || 0
+    }))
+  ].sort((a, b) => {
+    const cmp = a.date.localeCompare(b.date);
+    if (cmp !== 0) return cmp;
+    return a.createdAt - b.createdAt;
+  });
+
+  const rows = combined.map((item) => [
+    escapeCsvField(item.date, { neutralizeFormula: false }),
+    escapeCsvField(item.type, { neutralizeFormula: false }),
+    escapeCsvField(item.label, { neutralizeFormula: true }),
+    escapeCsvField(item.mode, { neutralizeFormula: true }),
+    formatAmountPlain(item.amount),
+    escapeCsvField(item.note, { neutralizeFormula: true })
+  ].join(','));
+
+  return `\uFEFF${[header, ...rows].join('\r\n')}\r\n`;
+}
+
+/* RFC 4180 CSV parser for client-side CSV import */
+export function parseCsvText(rawText) {
+  const text = String(rawText || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      row.push(field.trim());
+      if (row.some((cell) => cell !== '')) rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  row.push(field.trim());
+  if (row.some((cell) => cell !== '')) rows.push(row);
+  return rows;
+}
+
+function normalizeImportDate(raw) {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  if (dmy) {
+    const [, d, m, y] = dmy;
+    return `${y}-${pad2(Number(m))}-${pad2(Number(d))}`;
+  }
+  return '';
+}
+
+function parseImportAmount(raw) {
+  const cleaned = String(raw || '')
+    .replace(/[₹$,\s]/g, '')
+    .replace(/^'/, '');
+  const val = parseFloat(cleaned);
+  return Number.isFinite(val) && val > 0 ? roundMoney(val) : 0;
+}
+
+function detectPaymentMode(raw) {
+  const s = String(raw || '').toLowerCase();
+  if (s.includes('cash')) return 'cash';
+  if (s.includes('credit') || s === 'cc') return 'credit_card';
+  if (s.includes('debit') || s === 'dc') return 'debit_card';
+  if (s.includes('bank') || s.includes('neft') || s.includes('imps') || s.includes('rtgs')) return 'net_banking';
+  return 'upi';
+}
+
+export function mapImportedCsvRows(csvRows, categories = DEFAULT_CATEGORIES, existingExpenses = []) {
+  if (!Array.isArray(csvRows) || csvRows.length < 2) {
+    return { valid: [], skippedDuplicates: 0, invalidCount: 0, error: 'CSV needs a header row and at least one entry.' };
+  }
+
+  const headers = csvRows[0].map((h) => h.toLowerCase().trim());
+  const findCol = (keywords) => headers.findIndex((h) => keywords.some((k) => h.includes(k)));
+
+  const dateCol = findCol(['date']);
+  const typeCol = findCol(['type']);
+  const catCol = findCol(['category']);
+  const modeCol = findCol(['payment', 'mode', 'method']);
+  const amountCol = findCol(['amount', 'debit', 'withdrawal', 'inr', 'value']);
+  const noteCol = findCol(['note', 'description', 'narration', 'memo', 'remark']);
+
+  if (dateCol < 0 || amountCol < 0) {
+    return {
+      valid: [],
+      skippedDuplicates: 0,
+      invalidCount: 0,
+      error: 'Could not find Date and Amount columns in the CSV header.'
+    };
+  }
+
+  const catLookup = new Map();
+  for (const cat of categories) {
+    catLookup.set(cat.name.toLowerCase(), cat.id);
+    catLookup.set(cat.id.toLowerCase(), cat.id);
+  }
+
+  const existingKeys = new Set(
+    existingExpenses.map((e) => `${e.date}|${formatAmountPlain(e.amount)}|${(e.note || '').trim().toLowerCase()}`)
+  );
+
+  const valid = [];
+  let skippedDuplicates = 0;
+  let invalidCount = 0;
+
+  for (let i = 1; i < csvRows.length; i += 1) {
+    const r = csvRows[i];
+    if (typeCol >= 0 && String(r[typeCol] || '').toLowerCase().includes('income')) {
+      continue;
+    }
+    const date = normalizeImportDate(r[dateCol]);
+    const amount = parseImportAmount(r[amountCol]);
+    if (!date || amount <= 0 || amount > 1e9) {
+      invalidCount += 1;
+      continue;
+    }
+
+    const rawCat = catCol >= 0 ? String(r[catCol] || '').replace(/^'/, '').trim().toLowerCase() : '';
+    const categoryId = catLookup.get(rawCat) || 'other';
+    const paymentMode = modeCol >= 0 ? detectPaymentMode(r[modeCol]) : 'upi';
+    const note = noteCol >= 0 ? String(r[noteCol] || '').replace(/^'/, '').trim().slice(0, 120) : '';
+
+    const key = `${date}|${formatAmountPlain(amount)}|${note.toLowerCase()}`;
+    if (existingKeys.has(key)) {
+      skippedDuplicates += 1;
+      continue;
+    }
+    existingKeys.add(key);
+
+    valid.push({
+      id: generateId('exp'),
+      date,
+      amount,
+      categoryId,
+      paymentMode,
+      note
+    });
+  }
+
+  return { valid, skippedDuplicates, invalidCount, error: null };
+}
+
+/* Local rule-based Smart Quick Entry parser (zero AI API cost) */
+const CATEGORY_KEYWORDS = [
+  { id: 'cafe', words: ['chai', 'tea', 'coffee', 'cafe', 'starbucks', 'ccd', 'latte', 'cappuccino', 'espresso'] },
+  { id: 'food', words: ['lunch', 'dinner', 'breakfast', 'brunch', 'biryani', 'pizza', 'burger', 'swiggy', 'zomato', 'snack', 'snacks', 'dosa', 'samosa', 'roti', 'food', 'meal', 'restaurant', 'momos', 'maggi'] },
+  { id: 'groceries', words: ['grocery', 'groceries', 'milk', 'veggies', 'vegetables', 'fruits', 'dmart', 'blinkit', 'zepto', 'instamart', 'bigbasket', 'rice', 'atta', 'bread', 'eggs', 'kirana', 'sabzi'] },
+  { id: 'fuel', words: ['petrol', 'diesel', 'fuel', 'cng', 'gas', 'ev', 'hp', 'indianoil', 'bharat'] },
+  { id: 'transport', words: ['auto', 'cab', 'uber', 'ola', 'rapido', 'metro', 'bus', 'rickshaw', 'toll', 'parking', 'train', 'taxi'] },
+  { id: 'rent', words: ['rent', 'flat', 'pg', 'hostel', 'landlord', 'maintenance'] },
+  { id: 'recharge', words: ['recharge', 'jio', 'airtel', 'vi', 'broadband', 'wifi', 'dth', 'fastag', 'sim', 'mobile'] },
+  { id: 'bills', words: ['electricity', 'bill', 'water', 'cylinder', 'lpg', 'postpaid', 'utility', 'emi', 'loan'] },
+  { id: 'shopping', words: ['amazon', 'flipkart', 'myntra', 'ajio', 'clothes', 'shoes', 'shirt', 'jeans', 'jacket', 'shopping', 'bag', 'watch'] },
+  { id: 'health', words: ['medicine', 'pharmacy', 'doctor', 'hospital', 'clinic', 'apollo', 'tablet', 'test', 'lab', 'dentist', 'health'] },
+  { id: 'entertainment', words: ['movie', 'netflix', 'spotify', 'hotstar', 'prime', 'cinema', 'game', 'concert', 'party', 'bookmyshow'] },
+  { id: 'education', words: ['fees', 'tuition', 'course', 'udemy', 'book', 'books', 'college', 'school', 'exam', 'stationery'] },
+  { id: 'travel', words: ['flight', 'hotel', 'trip', 'vacation', 'goibibo', 'makemytrip', 'booking', 'airbnb', 'irctc', 'ticket'] },
+  { id: 'investments', words: ['sip', 'mutual', 'stock', 'stocks', 'fd', 'ppf', 'nps', 'gold', 'zerodha', 'groww', 'invest'] },
+  { id: 'insurance', words: ['insurance', 'lic', 'policy', 'premium', 'mediclaim'] },
+  { id: 'gifts', words: ['gift', 'birthday', 'wedding', 'shagun', 'festival', 'diwali', 'rakhi', 'cake'] },
+  { id: 'self-care', words: ['salon', 'haircut', 'gym', 'fitness', 'skincare', 'grooming', 'spa', 'barber', 'makeup'] }
+];
+
+const INCOME_KEYWORDS = [
+  { source: 'salary', words: ['salary', 'payroll', 'stipend', 'wages'] },
+  { source: 'freelance', words: ['freelance', 'client', 'project', 'invoice', 'gig'] },
+  { source: 'business', words: ['business', 'sale', 'sales', 'profit', 'revenue'] },
+  { source: 'investment', words: ['dividend', 'interest', 'returns', 'cashback', 'fd interest'] },
+  { source: 'refund', words: ['refund', 'return', 'reimburse', 'reimbursement'] },
+  { source: 'gift', words: ['pocket money', 'bonus', 'gift received'] }
+];
+
+export function parseSmartEntry(input, categories = DEFAULT_CATEGORIES) {
+  const raw = String(input || '').trim();
+  if (!raw) return null;
+
+  // Extract amount (supports ₹1,200.50, 1200, 1.5k, 500)
+  const amtMatch = /(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(k|l)?\b/i.exec(raw);
+  if (!amtMatch) return null;
+
+  let amount = parseFloat(amtMatch[1].replace(/,/g, ''));
+  const unit = (amtMatch[2] || '').toLowerCase();
+  if (unit === 'k') amount *= 1000;
+  if (unit === 'l') amount *= 100000;
+  amount = roundMoney(amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) return null;
+
+  const lower = raw.toLowerCase();
+  const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
+
+  // Detect payment mode
+  let paymentMode = 'upi';
+  let modeToken = '';
+  if (tokens.includes('cash')) { paymentMode = 'cash'; modeToken = 'cash'; }
+  else if (tokens.includes('credit') || tokens.includes('cc')) { paymentMode = 'credit_card'; modeToken = 'credit'; }
+  else if (tokens.includes('debit') || tokens.includes('dc')) { paymentMode = 'debit_card'; modeToken = 'debit'; }
+  else if (tokens.includes('card')) { paymentMode = 'credit_card'; modeToken = 'card'; }
+  else if (tokens.includes('bank') || tokens.includes('netbanking') || tokens.includes('neft')) { paymentMode = 'net_banking'; modeToken = 'bank'; }
+  else if (tokens.includes('upi') || tokens.includes('gpay') || tokens.includes('phonepe') || tokens.includes('paytm')) {
+    paymentMode = 'upi';
+    modeToken = 'upi';
+  }
+
+  // Detect income vs expense
+  let type = 'expense';
+  let source = 'salary';
+  for (const item of INCOME_KEYWORDS) {
+    if (item.words.some((w) => (w.includes(' ') ? lower.includes(w) : tokens.includes(w)))) {
+      type = 'income';
+      source = item.source;
+      break;
+    }
+  }
+  if (tokens.includes('income') || tokens.includes('received') || tokens.includes('credited')) {
+    type = 'income';
+  }
+
+  // Match custom or built-in category
+  let categoryId = 'other';
+  const catIds = new Set(categories.map((c) => c.id));
+  for (const cat of categories) {
+    if (tokens.includes(cat.name.toLowerCase()) || lower.includes(cat.name.toLowerCase())) {
+      categoryId = cat.id;
+      break;
+    }
+  }
+  if (categoryId === 'other') {
+    for (const entry of CATEGORY_KEYWORDS) {
+      if (catIds.has(entry.id) && entry.words.some((w) => tokens.includes(w))) {
+        categoryId = entry.id;
+        break;
+      }
+    }
+  }
+
+  // Build clean note from remaining words
+  let note = raw.replace(amtMatch[0], ' ');
+  note = note.replace(/\b(upi|gpay|phonepe|paytm|cash|credit|debit|card|netbanking|bank|neft|cc|dc|income|received|credited|rs\.?|inr)\b/gi, ' ');
+  note = note.replace(/\s+/g, ' ').trim();
+  if (note) note = note.charAt(0).toUpperCase() + note.slice(1);
+  note = note.slice(0, 120);
+
+  return {
+    type,
+    amount,
+    categoryId,
+    source,
+    paymentMode,
+    date: getTodayISO(),
+    note: note || (type === 'income' ? getIncomeSourceMeta(source).label : (categories.find((c) => c.id === categoryId)?.name || 'Expense'))
+  };
 }
 
 export function escapeHtml(str) {

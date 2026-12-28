@@ -5,89 +5,83 @@
       "description": "A personal expense record in INR owned by a signed-in user.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the expense owner.",
-          "maxLength": 128
-        },
-        "amount": {
-          "type": "number",
-          "description": "Expense amount in INR (> 0)."
-        },
-        "categoryId": {
-          "type": "string",
-          "description": "Category ID (default slug or custom category document ID).",
-          "maxLength": 128
-        },
-        "date": {
-          "type": "string",
-          "description": "Local calendar date in YYYY-MM-DD format.",
-          "maxLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-        },
-        "note": {
-          "type": "string",
-          "description": "Optional short note describing the expense.",
-          "maxLength": 120
-        },
-        "createdAt": {
-          "type": "number",
-          "description": "Unix epoch milliseconds when the expense was created."
-        },
-        "updatedAt": {
-          "type": "number",
-          "description": "Unix epoch milliseconds when the expense was last updated."
-        }
+        "ownerId": { "type": "string", "description": "Firebase Auth UID.", "maxLength": 128 },
+        "amount": { "type": "number", "description": "Expense amount in INR (> 0)." },
+        "categoryId": { "type": "string", "description": "Category slug/ID.", "maxLength": 128 },
+        "paymentMode": { "type": "string", "description": "Optional payment mode (upi, cash, credit_card, debit_card, net_banking).", "maxLength": 24 },
+        "date": { "type": "string", "description": "YYYY-MM-DD local date.", "maxLength": 10 },
+        "note": { "type": "string", "description": "Optional short note.", "maxLength": 120 },
+        "createdAt": { "type": "number", "description": "Epoch ms created." },
+        "updatedAt": { "type": "number", "description": "Epoch ms updated." }
       },
       "required": ["ownerId", "amount", "categoryId", "date", "note", "createdAt", "updatedAt"]
+    },
+    "Income": {
+      "title": "Income",
+      "description": "A personal income entry in INR owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID.", "maxLength": 128 },
+        "amount": { "type": "number", "description": "Income amount in INR (> 0)." },
+        "source": { "type": "string", "description": "Income source key (salary, freelance, business, investment, gift, refund, other).", "maxLength": 32 },
+        "paymentMode": { "type": "string", "description": "Receiving payment mode.", "maxLength": 24 },
+        "date": { "type": "string", "description": "YYYY-MM-DD local date.", "maxLength": 10 },
+        "note": { "type": "string", "description": "Optional short note.", "maxLength": 120 },
+        "createdAt": { "type": "number", "description": "Epoch ms created." },
+        "updatedAt": { "type": "number", "description": "Epoch ms updated." }
+      },
+      "required": ["ownerId", "amount", "source", "paymentMode", "date", "note", "createdAt", "updatedAt"]
+    },
+    "Recurring": {
+      "title": "Recurring",
+      "description": "Monthly recurring expense reminder/template owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID.", "maxLength": 128 },
+        "title": { "type": "string", "description": "Short label (e.g. House Rent, Wi-Fi).", "maxLength": 48 },
+        "amount": { "type": "number", "description": "Monthly amount in INR (> 0)." },
+        "categoryId": { "type": "string", "description": "Category slug/ID.", "maxLength": 128 },
+        "paymentMode": { "type": "string", "description": "Default payment mode.", "maxLength": 24 },
+        "dayOfMonth": { "type": "number", "description": "Day of month due (1..31)." },
+        "note": { "type": "string", "description": "Optional note.", "maxLength": 120 },
+        "lastPaidMonth": { "type": "string", "description": "YYYY-MM when last added, or empty string.", "maxLength": 7 },
+        "active": { "type": "boolean", "description": "Whether reminder is active." },
+        "createdAt": { "type": "number", "description": "Epoch ms created." },
+        "updatedAt": { "type": "number", "description": "Epoch ms updated." }
+      },
+      "required": ["ownerId", "title", "amount", "categoryId", "paymentMode", "dayOfMonth", "note", "lastPaidMonth", "active", "createdAt", "updatedAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "One-tap quick-add expense template owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID.", "maxLength": 128 },
+        "label": { "type": "string", "description": "Short chip label (e.g. Morning Chai).", "maxLength": 28 },
+        "amount": { "type": "number", "description": "Preset INR amount (> 0)." },
+        "categoryId": { "type": "string", "description": "Category slug/ID.", "maxLength": 128 },
+        "paymentMode": { "type": "string", "description": "Preset payment mode.", "maxLength": 24 },
+        "note": { "type": "string", "description": "Optional note.", "maxLength": 120 },
+        "order": { "type": "number", "description": "Display order." },
+        "createdAt": { "type": "number", "description": "Epoch ms created." },
+        "updatedAt": { "type": "number", "description": "Epoch ms updated." }
+      },
+      "required": ["ownerId", "label", "amount", "categoryId", "paymentMode", "note", "order", "createdAt", "updatedAt"]
     },
     "Category": {
       "title": "Category",
       "description": "An expense category (default or custom) owned by a signed-in user.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the category owner.",
-          "maxLength": 128
-        },
-        "slug": {
-          "type": "string",
-          "description": "Logical category identifier referenced by expenses (e.g. 'food' or custom id).",
-          "maxLength": 64
-        },
-        "name": {
-          "type": "string",
-          "description": "Display label for the category.",
-          "maxLength": 24
-        },
-        "color": {
-          "type": "string",
-          "description": "Hex color code (#RRGGBB).",
-          "maxLength": 7,
-          "pattern": "^#[0-9a-fA-F]{6}$"
-        },
-        "icon": {
-          "type": "string",
-          "description": "Icon key matching the inline SVG icon set.",
-          "maxLength": 32
-        },
-        "isDefault": {
-          "type": "boolean",
-          "description": "True for built-in categories that cannot be deleted."
-        },
-        "order": {
-          "type": "number",
-          "description": "Display sort index."
-        },
-        "createdAt": {
-          "type": "number",
-          "description": "Unix epoch milliseconds when created."
-        },
-        "updatedAt": {
-          "type": "number",
-          "description": "Unix epoch milliseconds when last updated."
-        }
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 24 },
+        "color": { "type": "string", "maxLength": 7 },
+        "icon": { "type": "string", "maxLength": 32 },
+        "isDefault": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
       },
       "required": ["ownerId", "slug", "name", "color", "icon", "isDefault", "order", "createdAt", "updatedAt"]
     },
@@ -96,44 +90,21 @@
       "description": "Per-user preferences such as monthly INR budget and theme.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID matching the document ID.",
-          "maxLength": 128
-        },
-        "monthlyBudget": {
-          "type": ["number", "null"],
-          "description": "Monthly spending limit in INR, or null when unset."
-        },
-        "theme": {
-          "type": "string",
-          "description": "Preferred UI color theme ('light' or 'dark').",
-          "maxLength": 10
-        },
-        "installHintDismissed": {
-          "type": "boolean",
-          "description": "Whether the iOS home-screen install tip was dismissed."
-        },
-        "updatedAt": {
-          "type": "number",
-          "description": "Unix epoch milliseconds when last updated."
-        }
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "monthlyBudget": { "type": ["number", "null"] },
+        "theme": { "type": "string", "maxLength": 10 },
+        "installHintDismissed": { "type": "boolean" },
+        "updatedAt": { "type": "number" }
       },
       "required": ["ownerId", "monthlyBudget", "theme", "installHintDismissed", "updatedAt"]
     }
   },
   "firestore": {
-    "/expenses/{expenseId}": {
-      "schema": "Expense",
-      "description": "Flat top-level collection of personal INR expenses filtered by ownerId."
-    },
-    "/categories/{categoryId}": {
-      "schema": "Category",
-      "description": "Flat top-level collection of default and custom categories filtered by ownerId."
-    },
-    "/settings/{userId}": {
-      "schema": "UserSettings",
-      "description": "Per-user settings document keyed by Firebase Auth UID."
-    }
+    "/expenses/{expenseId}": { "schema": "Expense", "description": "Personal INR expenses." },
+    "/incomes/{incomeId}": { "schema": "Income", "description": "Personal INR income entries." },
+    "/recurring/{recurringId}": { "schema": "Recurring", "description": "Monthly recurring expense templates." },
+    "/favorites/{favoriteId}": { "schema": "Favorite", "description": "Quick-add favorite templates." },
+    "/categories/{categoryId}": { "schema": "Category", "description": "Default and custom categories." },
+    "/settings/{userId}": { "schema": "UserSettings", "description": "Per-user settings keyed by UID." }
   }
 }

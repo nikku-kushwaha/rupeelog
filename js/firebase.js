@@ -13,7 +13,10 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  initializeFirestore,
   onSnapshot,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   setDoc,
   where,
@@ -71,7 +74,23 @@ export async function initFirebase() {
 
   app = initializeApp(config);
   auth = getAuth(app);
-  db = getFirestore(app, config.firestoreDatabaseId);
+
+  // Enable Firestore offline persistence (multi-tab IndexedDB queue) when available
+  try {
+    db = initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager()
+        })
+      },
+      config.firestoreDatabaseId
+    );
+  } catch (err) {
+    console.warn('Persistent cache unavailable, using default Firestore:', err);
+    db = getFirestore(app, config.firestoreDatabaseId);
+  }
+
   return { app, auth, db, config };
 }
 
