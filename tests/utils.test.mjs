@@ -290,3 +290,78 @@ test('state computes income savings, payment breakdown, trend, insights, and rec
   assert.equal(due.length, 1);
   assert.equal(due[0].id, 'rec_1');
 });
+
+import { buildJsonBackup, parseJsonBackup } from '../js/utils.js';
+
+test('buildJsonBackup and parseJsonBackup perform lossless roundtrip and strip metadata', () => {
+  const backupJson = buildJsonBackup({
+    budget: 25000,
+    categories: [
+      ...DEFAULT_CATEGORIES,
+      { id: 'cat_pets1', ownerId: 'u1', name: 'Pets', color: '#14B8A6', icon: 'heart-pulse', isDefault: false, order: 18, createdAt: 100, updatedAt: 100 }
+    ],
+    expenses: [
+      { id: 'exp_abc1', type: 'expense', ownerId: 'u1', hasPendingWrites: true, date: '2026-12-12', amount: 650.5, categoryId: 'cat_pets1', paymentMode: 'upi', note: 'Dog food', createdAt: 200, updatedAt: 210 }
+    ],
+    incomes: [
+      { id: 'inc_abc1', type: 'income', ownerId: 'u1', date: '2026-12-01', amount: 55000, source: 'salary', paymentMode: 'net_banking', note: 'Salary', createdAt: 150, updatedAt: 150 }
+    ],
+    recurring: [
+      { id: 'rec_abc1', ownerId: 'u1', title: 'Broadband', amount: 999, categoryId: 'recharge', paymentMode: 'upi', dayOfMonth: 5, note: 'Fiber', lastPaidMonth: '2026-12', active: true, createdAt: 120, updatedAt: 120 }
+    ],
+    favorites: [
+      { id: 'fav_abc1', ownerId: 'u1', label: 'Chai', amount: 20, categoryId: 'cafe', paymentMode: 'cash', note: 'Morning chai', order: 0, createdAt: 130, updatedAt: 130 }
+    ]
+  });
+
+  const rawObj = JSON.parse(backupJson);
+  assert.equal(rawObj.app, 'RupeeLog');
+  assert.equal(rawObj.version, 1);
+  assert.equal(rawObj.categories.length, 1);
+  assert.equal('ownerId' in rawObj.expenses[0], false);
+  assert.equal('hasPendingWrites' in rawObj.expenses[0], false);
+
+  const parsed = parseJsonBackup(backupJson);
+  assert.equal(parsed.error, null);
+  assert.equal(parsed.counts.expenses, 1);
+  assert.equal(parsed.counts.incomes, 1);
+  assert.equal(parsed.counts.recurring, 1);
+  assert.equal(parsed.counts.favorites, 1);
+  assert.equal(parsed.counts.categories, 1);
+  assert.equal(parsed.data.monthlyBudget, 25000);
+  assert.equal(parsed.data.expenses[0].amount, 650.5);
+  assert.equal(parsed.data.expenses[0].categoryId, 'cat_pets1');
+});
+
+test('parseJsonBackup rejects invalid JSON and sanitizes bad fields/IDs', () => {
+  assert.ok(parseJsonBackup('not json').error);
+  assert.ok(parseJsonBackup('[]').error);
+  assert.ok(parseJsonBackup('{"foo":"bar"}').error);
+
+  const dirty = JSON.stringify({
+    monthlyBudget: -50,
+    categories: [
+      { id: 'bad/id', name: 'Gym Pass', color: 'not-hex', icon: 'invalid-icon', isDefault: false, createdAt: 500, updatedAt: 100 }
+    ],
+    expenses: [
+      { id: 'bad id', amount: 300, date: '2026-12-10', categoryId: 'bad/id', paymentMode: 'crypto', note: 'Monthly pass', createdAt: 600, updatedAt: 200 },
+      { id: 'exp_bad', amount: -10, date: '2026-12-10', categoryId: 'food' },
+      { id: 'exp_bad2', amount: 100, date: '10-12-2026', categoryId: 'food' }
+    ]
+  });
+
+  const res = parseJsonBackup(dirty);
+  assert.equal(res.error, null);
+  assert.equal(res.data.monthlyBudget, null);
+  assert.equal(res.data.categories.length, 1);
+  assert.match(res.data.categories[0].id, /^cat_[A-Za-z0-9_-]{1,59}$/);
+  assert.equal(res.data.categories[0].color, '#0D9488');
+  assert.equal(res.data.categories[0].icon, 'tag');
+  assert.equal(res.data.categories[0].updatedAt, 500);
+  assert.equal(res.data.expenses.length, 1);
+  assert.match(res.data.expenses[0].id, /^exp_[A-Za-z0-9_-]{1,59}$/);
+  assert.equal(res.data.expenses[0].categoryId, res.data.categories[0].id);
+  assert.equal(res.data.expenses[0].paymentMode, 'upi');
+  assert.equal(res.data.expenses[0].updatedAt, 600);
+});
+

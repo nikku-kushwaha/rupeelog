@@ -65,6 +65,10 @@ export function initStaticIcons() {
     `${renderIcon('printer', { size: 17 })}<span>Save / Print PDF Report</span>`;
   document.getElementById('btnOpenImport').innerHTML =
     `${renderIcon('upload', { size: 17 })}<span>Import CSV Expenses</span>`;
+  document.getElementById('btnDownloadJson').innerHTML =
+    `${renderIcon('download', { size: 17 })}<span>Download JSON Backup</span>`;
+  document.getElementById('lblRestoreJson').innerHTML =
+    `${renderIcon('upload', { size: 17 })}<span>Restore JSON Backup</span>`;
 
   document.querySelectorAll('[data-close-sheet]').forEach((btn) => {
     btn.innerHTML = renderIcon('x', { size: 18 });
@@ -108,19 +112,30 @@ export function renderAuthButton(user) {
 export function renderSyncPill(status, signedIn) {
   const el = document.getElementById('syncPill');
   if (!el) return;
-  if (!signedIn && status !== 'offline') {
-    el.classList.add('hidden');
+  el.classList.remove('hidden', 'is-idle', 'is-local', 'is-synced', 'is-syncing', 'is-offline', 'is-pending');
+  if (!signedIn) {
+    if (status === 'offline') {
+      el.classList.add('is-offline');
+      el.title = 'Offline — changes stay safely on this device';
+      el.innerHTML = `${renderIcon('cloud-off', { size: 12 })}<span>Offline</span>`;
+    } else {
+      el.classList.add('is-local');
+      el.title = 'Local-first — saved privately on this device. Sign in anytime for cloud sync.';
+      el.innerHTML = `${renderIcon('smartphone', { size: 12 })}<span>On device</span>`;
+    }
     return;
   }
-  el.classList.remove('hidden', 'is-idle', 'is-synced', 'is-syncing', 'is-offline', 'is-pending');
   if (status === 'offline') {
     el.classList.add('is-offline');
+    el.title = 'Offline — queued changes will sync when reconnected';
     el.innerHTML = `${renderIcon('cloud-off', { size: 12 })}<span>Offline</span>`;
   } else if (status === 'pending' || status === 'syncing') {
     el.classList.add('is-syncing');
+    el.title = 'Syncing changes to your Google account';
     el.innerHTML = `${renderIcon('cloud', { size: 12 })}<span>Syncing</span>`;
   } else {
     el.classList.add('is-synced');
+    el.title = 'Synced to your Google account';
     el.innerHTML = `${renderIcon('cloud', { size: 12 })}<span>Synced</span>`;
   }
 }
@@ -493,7 +508,7 @@ function renderLedgerList(filtered, state, onEditEntry, onQuickAdd) {
         <div class="empty-state">
           <div class="empty-icon">${renderIcon('wallet', { size: 24 })}</div>
           <p class="empty-title">No entries in ${escapeHtml(getMonthlySummary().rangeLabel)}</p>
-          <p class="empty-desc">${state.user ? 'Use Quick Add above or tap + Add to log an expense or income.' : 'Sign in with Google when you save to sync your entries privately.'}</p>
+          <p class="empty-desc">${state.user ? 'Use Quick Add above or tap + Add to log an expense or income.' : 'Saved privately on this device. Sign in anytime to sync across devices.'}</p>
           <button type="button" id="btnEmptyAdd" class="btn btn-primary">${renderIcon('plus', { size: 17 })}<span>Add first entry</span></button>
         </div>
       `;

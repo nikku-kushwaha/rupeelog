@@ -1,30 +1,14 @@
 import {
-  batchImportExpenses,
-  deleteCategory as dbDeleteCategory,
-  deleteExpense as dbDeleteExpense,
-  deleteFavorite as dbDeleteFavorite,
-  deleteIncome as dbDeleteIncome,
-  deleteRecurring as dbDeleteRecurring,
-  ensureDefaultCategories,
-  putCategory as dbPutCategory,
-  putExpense as dbPutExpense,
-  putFavorite as dbPutFavorite,
-  putIncome as dbPutIncome,
-  putRecurring as dbPutRecurring,
-  saveUserSettings,
-  subscribeUserData
-} from './db.js';
-import {
-  enforceLocalhostGuard,
-  getAuthInstance,
-  getStandaloneUrl,
-  initFirebase,
-  isEmbeddedIframe,
-  isPopupFallbackError,
-  onAuthStateChanged,
-  signInWithGoogle,
-  signOutUser
-} from './firebase.js';
+  clearLocalUserData,
+  countLocalRecords,
+  deleteLocal,
+  deleteLocalCategory,
+  loadAllLocalSnapshot,
+  putLocal,
+  putManyLocal,
+  requestPersistentStorage,
+  setLocalSetting
+} from './local-db.js';
 import {
   getCategoriesMap,
   getExpenseCountForCategory,
@@ -62,6 +46,7 @@ import {
   COLOR_PALETTE,
   DEFAULT_CATEGORIES,
   ICON_KEYS,
+  buildJsonBackup,
   buildLedgerCsv,
   escapeHtml,
   formatINR,
@@ -71,10 +56,41 @@ import {
   getTodayISO,
   mapImportedCsvRows,
   parseCsvText,
+  parseJsonBackup,
   parseSmartEntry,
   roundMoney,
   shiftMonth
 } from './utils.js';
+
+/* Lazily loaded cloud modules (keeps local-first boot 100% independent of external CDN) */
+let cloudFb = null;
+let cloudDb = null;
+
+function getStandaloneUrl() {
+  const url = new URL(window.location.href);
+  if (url.hostname === '127.0.0.1') {
+    url.hostname = 'localhost';
+  }
+  return url.toString();
+}
+
+function enforceLocalhostGuard() {
+  const url = new URL(window.location.href);
+  if (url.hostname === '127.0.0.1') {
+    url.hostname = 'localhost';
+    window.location.replace(url.toString());
+    return true;
+  }
+  return false;
+}
+
+function isEmbeddedIframe() {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
 
 let deferredInstallPrompt = null;
 let returnToExpenseAfterNewCategory = false;
@@ -83,18 +99,178 @@ let unsubscribeData = null;
 let currentSmartParsed = null;
 let stagedImportItems = [];
 let lastMetaPending = false;
+let firebaseReady = false;
+let pendingLocalBudgetToMigrate = null;
+const migrationDeclinedUids = new Set();
 
 function updateSyncStatus(pending = lastMetaPending) {
   lastMetaPending = Boolean(pending);
   if (!navigator.onLine) {
     patchState({ syncStatus: 'offline' });
+  } else if (!getState().user) {
+    patchState({ syncStatus: 'local' });
   } else if (lastMetaPending) {
     patchState({ syncStatus: 'pending' });
-  } else if (getState().user) {
-    patchState({ syncStatus: 'synced' });
   } else {
-    patchState({ syncStatus: 'idle' });
+    patchState({ syncStatus: 'synced' });
   }
+}
+
+async function refreshLocalSnapshotState() {
+  const snap = await loadAllLocalSnapshot();
+  patchState({
+    expenses: snap.expenses,
+    incomes: snap.incomes,
+    recurring: snap.recurring,
+    favorites: snap.favorites,
+    categories: snap.categories,
+    budget: snap.budget,
+    installHintDismissed: snap.installHintDismissed,
+    syncStatus: navigator.onLine ? 'local' : 'offline'
+  });
+}
+
+/* Unified hybrid CRUD helpers (IndexedDB when signed out, Firestore when signed in) */
+async function saveExpenseRecord(expense) {
+  const { user } = getState();
+  const now = Math.trunc(Date.now());
+  const createdAt = Math.trunc(Number(expense.createdAt ?? now));
+  const clean = { ...expense, type: 'expense', createdAt, updatedAt: Math.max(now, createdAt) };
+  if (user && cloudDb) {
+    return cloudDb.putExpense(user.uid, clean);
+  }
+  await putLocal('expenses', clean);
+  await refreshLocalSnapshotState();
+  return clean;
+}
+
+async function deleteExpenseRecord(id) {
+  if (getState().user && cloudDb) {
+    await cloudDb.deleteExpense(id);
+    return;
+  }
+  await deleteLocal('expenses', id);
+  await refreshLocalSnapshotState();
+}
+
+async function batchSaveExpenses(items) {
+  const { user } = getState();
+  if (user && cloudDb) {
+    return cloudDb.batchImportExpenses(user.uid, items);
+  }
+  const now = Math.trunc(Date.now());
+  const normalized = items.map((item) => {
+    const createdAt = Math.trunc(Number(item.createdAt ?? now));
+    return {
+      ...item,
+      type: 'expense',
+      amount: roundMoney(item.amount),
+      createdAt,
+      updatedAt: Math.max(now, createdAt)
+    };
+  });
+  await putManyLocal('expenses', normalized);
+  await refreshLocalSnapshotState();
+  return normalized.length;
+}
+
+async function saveIncomeRecord(income) {
+  const { user } = getState();
+  const now = Math.trunc(Date.now());
+  const createdAt = Math.trunc(Number(income.createdAt ?? now));
+  const clean = { ...income, type: 'income', createdAt, updatedAt: Math.max(now, createdAt) };
+  if (user && cloudDb) {
+    return cloudDb.putIncome(user.uid, clean);
+  }
+  await putLocal('incomes', clean);
+  await refreshLocalSnapshotState();
+  return clean;
+}
+
+async function deleteIncomeRecord(id) {
+  if (getState().user && cloudDb) {
+    await cloudDb.deleteIncome(id);
+    return;
+  }
+  await deleteLocal('incomes', id);
+  await refreshLocalSnapshotState();
+}
+
+async function saveRecurringRecord(rec) {
+  const { user } = getState();
+  const now = Math.trunc(Date.now());
+  const createdAt = Math.trunc(Number(rec.createdAt ?? now));
+  const clean = { ...rec, createdAt, updatedAt: Math.max(now, createdAt) };
+  if (user && cloudDb) {
+    return cloudDb.putRecurring(user.uid, clean);
+  }
+  await putLocal('recurring', clean);
+  await refreshLocalSnapshotState();
+  return clean;
+}
+
+async function deleteRecurringRecord(id) {
+  if (getState().user && cloudDb) {
+    await cloudDb.deleteRecurring(id);
+    return;
+  }
+  await deleteLocal('recurring', id);
+  await refreshLocalSnapshotState();
+}
+
+async function saveFavoriteRecord(fav) {
+  const { user } = getState();
+  const now = Math.trunc(Date.now());
+  const createdAt = Math.trunc(Number(fav.createdAt ?? now));
+  const clean = { ...fav, createdAt, updatedAt: Math.max(now, createdAt) };
+  if (user && cloudDb) {
+    return cloudDb.putFavorite(user.uid, clean);
+  }
+  await putLocal('favorites', clean);
+  await refreshLocalSnapshotState();
+  return clean;
+}
+
+async function deleteFavoriteRecord(id) {
+  if (getState().user && cloudDb) {
+    await cloudDb.deleteFavorite(id);
+    return;
+  }
+  await deleteLocal('favorites', id);
+  await refreshLocalSnapshotState();
+}
+
+async function saveCategoryRecord(cat) {
+  const { user } = getState();
+  const now = Math.trunc(Date.now());
+  const createdAt = Math.trunc(Number(cat.createdAt ?? now));
+  const clean = { ...cat, createdAt, updatedAt: Math.max(now, createdAt) };
+  if (user && cloudDb) {
+    return cloudDb.putCategory(user.uid, clean);
+  }
+  await putLocal('categories', clean);
+  await refreshLocalSnapshotState();
+  return clean;
+}
+
+async function deleteCategoryRecord(cat, fallbackSlug = 'other') {
+  const { user } = getState();
+  if (user && cloudDb) {
+    await cloudDb.deleteCategory(user.uid, cat, fallbackSlug);
+    return;
+  }
+  await deleteLocalCategory(cat.id, fallbackSlug);
+  await refreshLocalSnapshotState();
+}
+
+async function saveBudgetRecord(val) {
+  const { user } = getState();
+  if (user && cloudDb) {
+    await cloudDb.saveUserSettings(user.uid, { monthlyBudget: val }, getState());
+    return;
+  }
+  await setLocalSetting('monthlyBudget', val);
+  patchState({ budget: val });
 }
 
 function canShareCsvFile() {
@@ -130,11 +306,15 @@ function applyThemeLocal(theme) {
 }
 
 async function handleSignInClick() {
+  if (!firebaseReady || !cloudFb) {
+    showToast('Cloud sign-in unavailable offline. Your data is safe on this device.');
+    return null;
+  }
   if (isEmbeddedIframe()) {
     showAuthFallback(getStandaloneUrl(), 'Sign-in opens more reliably in a full browser tab.');
   }
   try {
-    const user = await signInWithGoogle();
+    const user = await cloudFb.signInWithGoogle();
     if (user) {
       hideAuthFallback();
       showToast(`Signed in as ${user.displayName || user.email || 'Google user'}`);
@@ -142,20 +322,76 @@ async function handleSignInClick() {
     return user;
   } catch (err) {
     console.warn('Google sign-in failed:', err);
-    if (isPopupFallbackError(err)) {
+    if (cloudFb.isPopupFallbackError(err)) {
       const msg = err?.code === 'auth/unauthorized-domain'
         ? 'This domain is not yet authorized for Google sign-in.'
         : 'Pop-up sign-in was blocked or closed.';
       showAuthFallback(getStandaloneUrl(), msg);
     } else {
-      showToast('Sign-in failed. Please try again.');
+      showToast('Sign-in failed. You can keep using RupeeLog on this device.');
     }
     return null;
   }
 }
 
-async function requireSignedInUser() {
-  return getState().user || handleSignInClick();
+async function migrateLocalDataToCloud(uid) {
+  if (!cloudDb || migrationDeclinedUids.has(uid)) return;
+  let info;
+  try {
+    info = await countLocalRecords();
+  } catch (err) {
+    console.warn('Could not inspect local records:', err);
+    return;
+  }
+  if (!info || info.total === 0) {
+    if (info?.snapshot?.budget) {
+      pendingLocalBudgetToMigrate = info.snapshot.budget;
+    }
+    return;
+  }
+
+  const parts = [];
+  if (info.expenses) parts.push(`${info.expenses} expenses`);
+  if (info.incomes) parts.push(`${info.incomes} income`);
+  if (info.recurring) parts.push(`${info.recurring} recurring bills`);
+  if (info.favorites) parts.push(`${info.favorites} favorites`);
+  if (info.customCategories) parts.push(`${info.customCategories} custom categories`);
+
+  const ok = window.confirm(
+    `Found local data on this device (${parts.join(', ')}).\n\nCopy it into your Google account for cloud sync?`
+  );
+  if (!ok) {
+    migrationDeclinedUids.add(uid);
+    return;
+  }
+
+  showToast('Syncing local data to Google account…', { duration: 4000 });
+  const snap = info.snapshot;
+  try {
+    for (const cat of snap.categories.filter((c) => !c.isDefault)) {
+      await cloudDb.putCategory(uid, cat);
+    }
+    if (snap.expenses.length > 0) {
+      await cloudDb.batchImportExpenses(uid, snap.expenses);
+    }
+    for (const inc of snap.incomes) {
+      await cloudDb.putIncome(uid, inc);
+    }
+    for (const rec of snap.recurring) {
+      await cloudDb.putRecurring(uid, rec);
+    }
+    for (const fav of snap.favorites) {
+      await cloudDb.putFavorite(uid, fav);
+    }
+    if (snap.budget && snap.budget > 0) {
+      pendingLocalBudgetToMigrate = snap.budget;
+    }
+    await clearLocalUserData();
+    showToast(`Synced ${info.total} local ${info.total === 1 ? 'item' : 'items'} to your Google account`);
+  } catch (err) {
+    console.error('Migration failed:', err);
+    showToast('Some local items could not be synced. Local copy kept safely.');
+  }
 }
 
 function handleSelectCategoryFilter(categoryId) {
@@ -289,8 +525,6 @@ function refreshCategoriesList() {
       document.getElementById('categoryNameInput').focus();
     },
     onDeleteCategory: async (catId) => {
-      const user = await requireSignedInUser();
-      if (!user) return;
       const cat = getState().categories.find((c) => c.id === catId);
       if (!cat || cat.isDefault) return;
       const count = getExpenseCountForCategory(catId);
@@ -299,7 +533,7 @@ function refreshCategoriesList() {
         : `Delete custom category "${cat.name}"?`;
       if (!window.confirm(msg)) return;
       try {
-        await dbDeleteCategory(user.uid, cat, 'other');
+        await deleteCategoryRecord(cat, 'other');
         if (getState().selectedCategoryId === catId) patchState({ selectedCategoryId: null });
         showToast(count > 0 ? `Deleted "${cat.name}" (${count} moved to Other)` : `Deleted "${cat.name}"`);
       } catch (err) {
@@ -330,8 +564,6 @@ function resetRecurringForm() {
 }
 
 async function handlePayRecurring(recId) {
-  const user = await requireSignedInUser();
-  if (!user) return;
   const rec = getState().recurring.find((r) => r.id === recId);
   if (!rec) return;
   const targetMonth = getState().currentMonth;
@@ -339,7 +571,7 @@ async function handlePayRecurring(recId) {
   const date = getMonthKey(today) === targetMonth ? today : `${targetMonth}-01`;
   const now = Math.trunc(Date.now());
   try {
-    const exp = await dbPutExpense(user.uid, {
+    const exp = await saveExpenseRecord({
       id: generateId('exp'),
       amount: rec.amount,
       categoryId: rec.categoryId,
@@ -349,13 +581,13 @@ async function handlePayRecurring(recId) {
       createdAt: now,
       updatedAt: now
     });
-    await dbPutRecurring(user.uid, { ...rec, lastPaidMonth: targetMonth });
+    await saveRecurringRecord({ ...rec, lastPaidMonth: targetMonth });
     showToast(`Paid ${rec.title} (${formatINR(rec.amount)})`, {
       actionLabel: 'Undo',
       duration: 5000,
       onAction: async () => {
-        await dbDeleteExpense(exp.id);
-        await dbPutRecurring(user.uid, { ...rec, lastPaidMonth: '' });
+        await deleteExpenseRecord(exp.id);
+        await saveRecurringRecord({ ...rec, lastPaidMonth: '' });
       }
     });
   } catch (err) {
@@ -384,12 +616,10 @@ function refreshRecurringManageList() {
       document.getElementById('recurringTitleInput').focus();
     },
     onDelete: async (id) => {
-      const user = await requireSignedInUser();
-      if (!user) return;
       const rec = getState().recurring.find((r) => r.id === id);
       if (!rec || !window.confirm(`Delete recurring bill "${rec.title}"?`)) return;
       try {
-        await dbDeleteRecurring(id);
+        await deleteRecurringRecord(id);
         showToast(`Deleted "${rec.title}"`);
       } catch (err) {
         console.error(err);
@@ -408,10 +638,8 @@ function openRecurringSheet() {
 function refreshFavoritesManageList() {
   renderFavoritesManageList({
     onDelete: async (id) => {
-      const user = await requireSignedInUser();
-      if (!user) return;
       try {
-        await dbDeleteFavorite(id);
+        await deleteFavoriteRecord(id);
         showToast('Favorite removed');
       } catch (err) {
         console.error(err);
@@ -431,14 +659,12 @@ function openFavoritesSheet() {
 }
 
 async function handleSelectFavorite(favId) {
-  const user = await requireSignedInUser();
-  if (!user) return;
   const fav = getState().favorites.find((f) => f.id === favId);
   if (!fav) return;
   const now = Math.trunc(Date.now());
   const date = getTodayISO();
   try {
-    const exp = await dbPutExpense(user.uid, {
+    const exp = await saveExpenseRecord({
       id: generateId('exp'),
       amount: fav.amount,
       categoryId: fav.categoryId,
@@ -453,7 +679,7 @@ async function handleSelectFavorite(favId) {
       actionLabel: 'Undo',
       duration: 4500,
       onAction: async () => {
-        await dbDeleteExpense(exp.id);
+        await deleteExpenseRecord(exp.id);
         showToast('Entry undone');
       }
     });
@@ -517,6 +743,74 @@ function triggerPdfPrintReport() {
   setTimeout(() => window.print(), 120);
 }
 
+function downloadJsonBackupFile() {
+  const state = getState();
+  const json = buildJsonBackup(state);
+  const filename = `rupeelog-backup-${getTodayISO()}.json`;
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  closeSheet('exportSheet');
+  const total = state.expenses.length + state.incomes.length + state.recurring.length + state.favorites.length;
+  showToast(`JSON backup downloaded (${total} items)`);
+}
+
+async function handleJsonRestoreFile(file) {
+  if (!file) return;
+  try {
+    const raw = await file.text();
+    const { data, counts, error } = parseJsonBackup(raw);
+    if (error || !data) {
+      showToast(error || 'Invalid backup file');
+      return;
+    }
+    const parts = [];
+    if (counts.expenses) parts.push(`${counts.expenses} expenses`);
+    if (counts.incomes) parts.push(`${counts.incomes} income`);
+    if (counts.recurring) parts.push(`${counts.recurring} recurring bills`);
+    if (counts.favorites) parts.push(`${counts.favorites} favorites`);
+    if (counts.categories) parts.push(`${counts.categories} custom categories`);
+    if (data.monthlyBudget) parts.push(`budget ${formatINR(data.monthlyBudget)}`);
+
+    const ok = window.confirm(
+      `Restore from "${file.name}"?\n\nFound: ${parts.join(', ')}.\n\nExisting entries with the same ID will be updated.`
+    );
+    if (!ok) return;
+
+    const { user } = getState();
+    if (user && cloudDb) {
+      for (const cat of data.categories) await cloudDb.putCategory(user.uid, cat);
+      if (data.expenses.length > 0) await cloudDb.batchImportExpenses(user.uid, data.expenses);
+      for (const inc of data.incomes) await cloudDb.putIncome(user.uid, inc);
+      for (const rec of data.recurring) await cloudDb.putRecurring(user.uid, rec);
+      for (const fav of data.favorites) await cloudDb.putFavorite(user.uid, fav);
+      if (data.monthlyBudget !== null) {
+        await cloudDb.saveUserSettings(user.uid, { monthlyBudget: data.monthlyBudget }, getState());
+      }
+    } else {
+      if (data.categories.length > 0) await putManyLocal('categories', data.categories);
+      if (data.expenses.length > 0) await putManyLocal('expenses', data.expenses);
+      if (data.incomes.length > 0) await putManyLocal('incomes', data.incomes);
+      if (data.recurring.length > 0) await putManyLocal('recurring', data.recurring);
+      if (data.favorites.length > 0) await putManyLocal('favorites', data.favorites);
+      if (data.monthlyBudget !== null) await setLocalSetting('monthlyBudget', data.monthlyBudget);
+      await refreshLocalSnapshotState();
+    }
+    closeSheet('exportSheet');
+    showToast(`Restored ${counts.total} items from backup`);
+  } catch (err) {
+    console.error('JSON restore failed:', err);
+    showToast('Could not restore backup file.');
+  }
+}
+
 function openImportSheet() {
   stagedImportItems = [];
   document.getElementById('csvFileInput').value = '';
@@ -546,7 +840,7 @@ function bindEvents() {
     }
     const label = user.displayName || user.email || 'your account';
     if (!window.confirm(`Sign out of ${label}?`)) return;
-    await signOutUser();
+    if (cloudFb) await cloudFb.signOutUser();
     showToast('Signed out');
   });
 
@@ -556,9 +850,9 @@ function bindEvents() {
     applyThemeLocal(next);
     patchState({ theme: next });
     const { user } = getState();
-    if (user) {
+    if (user && cloudDb) {
       try {
-        await saveUserSettings(user.uid, { theme: next }, getState());
+        await cloudDb.saveUserSettings(user.uid, { theme: next }, getState());
       } catch (err) {
         console.error(err);
       }
@@ -622,12 +916,10 @@ function bindEvents() {
       showToast('Try e.g. "250 lunch upi" or "45000 salary"');
       return;
     }
-    const user = await requireSignedInUser();
-    if (!user) return;
     const now = Math.trunc(Date.now());
     try {
       if (parsed.type === 'income') {
-        const inc = await dbPutIncome(user.uid, {
+        const inc = await saveIncomeRecord({
           id: generateId('inc'),
           amount: parsed.amount,
           source: parsed.source,
@@ -639,10 +931,10 @@ function bindEvents() {
         });
         showToast(`Income +${formatINR(parsed.amount)} saved`, {
           actionLabel: 'Undo',
-          onAction: () => dbDeleteIncome(inc.id)
+          onAction: () => deleteIncomeRecord(inc.id)
         });
       } else {
-        const exp = await dbPutExpense(user.uid, {
+        const exp = await saveExpenseRecord({
           id: generateId('exp'),
           amount: parsed.amount,
           categoryId: parsed.categoryId,
@@ -654,7 +946,7 @@ function bindEvents() {
         });
         showToast(`Saved ${formatINR(parsed.amount)}`, {
           actionLabel: 'Undo',
-          onAction: () => dbDeleteExpense(exp.id)
+          onAction: () => deleteExpenseRecord(exp.id)
         });
       }
       smartInput.value = '';
@@ -689,12 +981,18 @@ function bindEvents() {
     openSheet('exportSheet');
   });
 
-  // Export / PDF / Import actions
+  // Export / PDF / Import / JSON Backup actions
   document.querySelectorAll('input[name="exportScope"]').forEach((r) => r.addEventListener('change', updateExportButtonsState));
   document.getElementById('btnDownloadCsv').addEventListener('click', downloadCsvFile);
   document.getElementById('btnShareCsv').addEventListener('click', shareCsvFile);
   document.getElementById('btnPrintPdf').addEventListener('click', triggerPdfPrintReport);
   document.getElementById('btnOpenImport').addEventListener('click', openImportSheet);
+  document.getElementById('btnDownloadJson').addEventListener('click', downloadJsonBackupFile);
+  document.getElementById('jsonBackupInput').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    await handleJsonRestoreFile(file);
+  });
 
   // CSV file import parse
   document.getElementById('csvFileInput').addEventListener('change', async (e) => {
@@ -744,13 +1042,11 @@ function bindEvents() {
 
   document.getElementById('btnCommitImport').addEventListener('click', async () => {
     if (!stagedImportItems.length) return;
-    const user = await requireSignedInUser();
-    if (!user) return;
     const btn = document.getElementById('btnCommitImport');
     btn.disabled = true;
     btn.textContent = 'Importing…';
     try {
-      const count = await batchImportExpenses(user.uid, stagedImportItems);
+      const count = await batchSaveExpenses(stagedImportItems);
       stagedImportItems = [];
       closeSheet('importSheet');
       showToast(`Imported ${count} expenses`);
@@ -826,19 +1122,12 @@ function bindEvents() {
       return;
     }
 
-    const user = await requireSignedInUser();
-    if (!user) {
-      errEl.textContent = 'Sign in with Google to save.';
-      errEl.classList.remove('hidden');
-      return;
-    }
-
     const now = Math.trunc(Date.now());
     try {
       if (kind === 'income') {
         const existing = idInput ? getState().incomes.find((i) => i.id === idInput) : null;
         const source = document.getElementById('incomeSourceGrid').dataset.selectedId || 'salary';
-        await dbPutIncome(user.uid, {
+        await saveIncomeRecord({
           id: existing ? existing.id : generateId('inc'),
           amount,
           source,
@@ -854,7 +1143,7 @@ function bindEvents() {
       } else {
         const existing = idInput ? getState().expenses.find((i) => i.id === idInput) : null;
         const categoryId = document.getElementById('expenseCategoryGrid').dataset.selectedId || 'other';
-        await dbPutExpense(user.uid, {
+        await saveExpenseRecord({
           id: existing ? existing.id : generateId('exp'),
           amount,
           categoryId,
@@ -866,7 +1155,7 @@ function bindEvents() {
         });
         if (!existing && document.getElementById('saveAsFavCheckbox').checked) {
           const catName = getCategoriesMap().get(categoryId)?.name || 'Quick';
-          await dbPutFavorite(user.uid, {
+          await saveFavoriteRecord({
             id: generateId('fav'),
             label: (note || catName).slice(0, 28),
             amount,
@@ -894,20 +1183,18 @@ function bindEvents() {
     const id = document.getElementById('expenseIdInput').value.trim();
     const kind = document.getElementById('entryKindInput').value === 'income' ? 'income' : 'expense';
     if (!id) return;
-    const user = await requireSignedInUser();
-    if (!user) return;
     if (kind === 'income') {
       const target = getState().incomes.find((i) => i.id === id);
       if (!target) return;
-      await dbDeleteIncome(id);
+      await deleteIncomeRecord(id);
       closeSheet('expenseSheet');
-      showToast('Income deleted', { actionLabel: 'Undo', duration: 5000, onAction: () => dbPutIncome(user.uid, target) });
+      showToast('Income deleted', { actionLabel: 'Undo', duration: 5000, onAction: () => saveIncomeRecord(target) });
     } else {
       const target = getState().expenses.find((i) => i.id === id);
       if (!target) return;
-      await dbDeleteExpense(id);
+      await deleteExpenseRecord(id);
       closeSheet('expenseSheet');
-      showToast('Expense deleted', { actionLabel: 'Undo', duration: 5000, onAction: () => dbPutExpense(user.uid, target) });
+      showToast('Expense deleted', { actionLabel: 'Undo', duration: 5000, onAction: () => saveExpenseRecord(target) });
     }
   });
 
@@ -929,11 +1216,9 @@ function bindEvents() {
       errEl.classList.remove('hidden');
       return;
     }
-    const user = await requireSignedInUser();
-    if (!user) return;
     const existing = editId ? getState().recurring.find((r) => r.id === editId) : null;
     try {
-      await dbPutRecurring(user.uid, {
+      await saveRecurringRecord({
         id: existing ? existing.id : generateId('rec'),
         title,
         amount,
@@ -968,10 +1253,8 @@ function bindEvents() {
       errEl.classList.remove('hidden');
       return;
     }
-    const user = await requireSignedInUser();
-    if (!user) return;
     try {
-      await dbPutFavorite(user.uid, {
+      await saveFavoriteRecord({
         id: generateId('fav'),
         label,
         amount,
@@ -1003,8 +1286,6 @@ function bindEvents() {
     const errEl = document.getElementById('budgetFormError');
     errEl.classList.add('hidden');
     const raw = document.getElementById('budgetAmountInput').value.trim();
-    const user = await requireSignedInUser();
-    if (!user) return;
     const val = raw ? roundMoney(parseFloat(raw)) : null;
     if (raw && (!Number.isFinite(val) || val <= 0 || val > 1e9)) {
       errEl.textContent = 'Enter a budget greater than ₹0.';
@@ -1012,7 +1293,7 @@ function bindEvents() {
       return;
     }
     try {
-      await saveUserSettings(user.uid, { monthlyBudget: val }, getState());
+      await saveBudgetRecord(val);
       closeSheet('budgetSheet');
       showToast(val ? 'Monthly budget saved' : 'Monthly budget removed');
     } catch (err) {
@@ -1022,9 +1303,7 @@ function bindEvents() {
     }
   });
   document.getElementById('btnClearBudget').addEventListener('click', async () => {
-    const user = await requireSignedInUser();
-    if (!user) return;
-    await saveUserSettings(user.uid, { monthlyBudget: null }, getState());
+    await saveBudgetRecord(null);
     closeSheet('budgetSheet');
     showToast('Monthly budget removed');
   });
@@ -1049,11 +1328,9 @@ function bindEvents() {
       errEl.classList.remove('hidden');
       return;
     }
-    const user = await requireSignedInUser();
-    if (!user) return;
     const existing = editId ? getState().categories.find((c) => c.id === editId) : null;
     try {
-      const saved = await dbPutCategory(user.uid, existing
+      const saved = await saveCategoryRecord(existing
         ? { ...existing, name, color, icon }
         : { id: generateId('cat'), name, color, icon, isDefault: false, order: getState().categories.length, createdAt: Math.trunc(Date.now()) });
       if (returnToExpenseAfterNewCategory && !existing) {
@@ -1095,7 +1372,11 @@ function bindEvents() {
     document.getElementById('installTip').classList.add('hidden');
     patchState({ installHintDismissed: true });
     const { user } = getState();
-    if (user) saveUserSettings(user.uid, { installHintDismissed: true }, getState()).catch(console.error);
+    if (user && cloudDb) {
+      cloudDb.saveUserSettings(user.uid, { installHintDismissed: true }, getState()).catch(console.error);
+    } else {
+      setLocalSetting('installHintDismissed', true).catch(console.error);
+    }
   });
 
   bindToastAction();
@@ -1156,17 +1437,35 @@ async function bootstrap() {
   subscribe(rerender);
   bindEvents();
 
+  // Render local-first IndexedDB state immediately (no login required, instant offline boot)
+  requestPersistentStorage().catch(() => {});
+  let localSnap;
+  try {
+    localSnap = await loadAllLocalSnapshot();
+  } catch (err) {
+    console.warn('Local DB load failed:', err);
+    localSnap = {
+      expenses: [],
+      incomes: [],
+      recurring: [],
+      favorites: [],
+      categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+      budget: null,
+      installHintDismissed: false
+    };
+  }
+
   patchState({
     user: null,
-    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
-    expenses: [],
-    incomes: [],
-    recurring: [],
-    favorites: [],
-    budget: null,
+    categories: localSnap.categories,
+    expenses: localSnap.expenses,
+    incomes: localSnap.incomes,
+    recurring: localSnap.recurring,
+    favorites: localSnap.favorites,
+    budget: localSnap.budget,
     theme: initialTheme,
-    installHintDismissed: false,
-    syncStatus: navigator.onLine ? 'idle' : 'offline'
+    installHintDismissed: localSnap.installHintDismissed,
+    syncStatus: navigator.onLine ? 'local' : 'offline'
   });
 
   if (isEmbeddedIframe()) {
@@ -1176,38 +1475,61 @@ async function bootstrap() {
   registerServiceWorker();
 
   try {
-    await initFirebase();
-    const auth = getAuthInstance();
-    onAuthStateChanged(auth, async (user) => {
+    const [fbMod, dbMod] = await Promise.all([
+      import('./firebase.js'),
+      import('./db.js')
+    ]);
+    await fbMod.initFirebase();
+    cloudFb = fbMod;
+    cloudDb = dbMod;
+    firebaseReady = true;
+    const auth = cloudFb.getAuthInstance();
+    cloudFb.onAuthStateChanged(auth, async (user) => {
       unsubscribeData?.();
       unsubscribeData = null;
 
       if (!user) {
+        pendingLocalBudgetToMigrate = null;
+        const snap = await loadAllLocalSnapshot().catch(() => null);
         patchState({
           user: null,
-          expenses: [],
-          incomes: [],
-          recurring: [],
-          favorites: [],
-          categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
-          budget: null,
+          expenses: snap?.expenses || [],
+          incomes: snap?.incomes || [],
+          recurring: snap?.recurring || [],
+          favorites: snap?.favorites || [],
+          categories: snap?.categories || DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+          budget: snap?.budget ?? null,
+          installHintDismissed: Boolean(snap?.installHintDismissed),
           selectedCategoryId: null,
           selectedPaymentMode: null,
-          syncStatus: navigator.onLine ? 'idle' : 'offline'
+          syncStatus: navigator.onLine ? 'local' : 'offline'
         });
         return;
       }
 
       patchState({ user, syncStatus: navigator.onLine ? 'syncing' : 'offline' });
-      ensureDefaultCategories(user.uid).catch((err) => console.error('Seed defaults failed:', err));
+      try {
+        await cloudDb.ensureDefaultCategories(user.uid);
+      } catch (err) {
+        console.error('Seed defaults failed:', err);
+      }
 
-      unsubscribeData = subscribeUserData(user.uid, {
+      await migrateLocalDataToCloud(user.uid);
+
+      unsubscribeData = cloudDb.subscribeUserData(user.uid, {
         onExpenses: (expenses) => patchState({ expenses }),
         onIncomes: (incomes) => patchState({ incomes }),
         onRecurring: (recurring) => patchState({ recurring }),
         onFavorites: (favorites) => patchState({ favorites }),
         onCategories: (categories) => patchState({ categories }),
         onSettings: (settings) => {
+          if (pendingLocalBudgetToMigrate && (!settings || !settings.monthlyBudget)) {
+            const budgetToSave = pendingLocalBudgetToMigrate;
+            pendingLocalBudgetToMigrate = null;
+            cloudDb.saveUserSettings(user.uid, { monthlyBudget: budgetToSave }, getState()).catch(console.error);
+          } else if (settings) {
+            pendingLocalBudgetToMigrate = null;
+          }
           if (!settings) return;
           const nextTheme = settings.theme === 'dark' || settings.theme === 'light'
             ? settings.theme
@@ -1226,9 +1548,12 @@ async function bootstrap() {
       });
     });
   } catch (err) {
-    console.error('Firebase initialization failed:', err);
-    showToast('Unable to connect sign-in service');
+    cloudFb = null;
+    cloudDb = null;
+    firebaseReady = false;
+    console.warn('Cloud sign-in service unavailable; continuing in local-first mode:', err);
   }
 }
 
 bootstrap();
+

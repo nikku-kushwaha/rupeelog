@@ -1,12 +1,15 @@
-const CACHE_NAME = 'rupeelog-v7';
+const CACHE_NAME = 'rupeelog-v8';
 
 const APP_SHELL = [
   './',
   './index.html',
+  './privacy.html',
+  './terms.html',
   './manifest.webmanifest',
   './css/styles.css',
   './js/utils.js',
   './js/icons.js',
+  './js/local-db.js',
   './js/firebase.js',
   './js/db.js',
   './js/state.js',

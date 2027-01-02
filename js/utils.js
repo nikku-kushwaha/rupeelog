@@ -605,3 +605,218 @@ export function hexToRgba(hex, alpha = 0.14) {
   const b = parseInt(full.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
+
+const VALID_PAYMENT_MODE_IDS = new Set(PAYMENT_MODES.map((m) => m.id));
+const VALID_INCOME_SOURCE_IDS = new Set(INCOME_SOURCES.map((s) => s.id));
+const DEFAULT_CAT_SLUGS = new Set(DEFAULT_CATEGORIES.map((c) => c.id));
+const VALID_ICON_SET = new Set(ICON_KEYS.concat(DEFAULT_CATEGORIES.map((c) => c.icon)));
+
+function sanitizeTimestamp(val, fallback) {
+  const num = Math.trunc(Number(val));
+  return Number.isFinite(num) && num > 0 ? num : fallback;
+}
+
+export function buildJsonBackup({
+  expenses = [],
+  incomes = [],
+  recurring = [],
+  favorites = [],
+  categories = [],
+  budget = null
+} = {}) {
+  const stripMeta = (item) => {
+    const { ownerId, docId, hasPendingWrites, type, ...rest } = item || {};
+    return rest;
+  };
+  const customCategories = categories
+    .filter((c) => c && !c.isDefault && !DEFAULT_CAT_SLUGS.has(c.id))
+    .map(stripMeta);
+
+  const payload = {
+    app: 'RupeeLog',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    monthlyBudget: budget && Number(budget) > 0 ? roundMoney(budget) : null,
+    categories: customCategories,
+    expenses: expenses.map(stripMeta),
+    incomes: incomes.map(stripMeta),
+    recurring: recurring.map(stripMeta),
+    favorites: favorites.map(stripMeta)
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseJsonBackup(rawText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(rawText || ''));
+  } catch {
+    return { data: null, counts: null, error: 'Invalid JSON file. Please choose a RupeeLog backup.' };
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { data: null, counts: null, error: 'Backup file format is not recognized.' };
+  }
+  const hasAnyCollection = ['expenses', 'incomes', 'recurring', 'favorites', 'categories']
+    .some((k) => Array.isArray(parsed[k]));
+  if (!hasAnyCollection) {
+    return { data: null, counts: null, error: 'Backup file does not contain any RupeeLog data.' };
+  }
+
+  const now = Math.trunc(Date.now());
+  const catIdRemap = new Map();
+  const categories = [];
+  if (Array.isArray(parsed.categories)) {
+    for (let i = 0; i < parsed.categories.length; i += 1) {
+      const c = parsed.categories[i];
+      if (!c || typeof c !== 'object') continue;
+      const rawId = String(c.id || c.slug || '').trim();
+      if (c.isDefault || DEFAULT_CAT_SLUGS.has(rawId)) continue;
+      const name = String(c.name || '').trim().slice(0, 24);
+      if (!name) continue;
+      const safeId = /^cat_[A-Za-z0-9_-]{1,59}$/.test(rawId) ? rawId : generateId('cat');
+      if (rawId && rawId !== safeId) catIdRemap.set(rawId, safeId);
+      const color = /^#[0-9a-fA-F]{6}$/.test(String(c.color || '')) ? String(c.color) : '#0D9488';
+      const icon = VALID_ICON_SET.has(c.icon) ? c.icon : 'tag';
+      const order = Math.min(1000, Math.max(0, Math.trunc(Number(c.order ?? (DEFAULT_CATEGORIES.length + i)))));
+      const createdAt = sanitizeTimestamp(c.createdAt, now);
+      const updatedAt = Math.max(createdAt, sanitizeTimestamp(c.updatedAt, createdAt));
+      categories.push({ id: safeId, name, color, icon, isDefault: false, order, createdAt, updatedAt });
+    }
+  }
+
+  const mapCatId = (raw) => {
+    const id = String(raw || 'other').trim().slice(0, 64);
+    if (catIdRemap.has(id)) return catIdRemap.get(id);
+    return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : 'other';
+  };
+
+  const expenses = [];
+  if (Array.isArray(parsed.expenses)) {
+    for (const e of parsed.expenses) {
+      if (!e || typeof e !== 'object') continue;
+      const amount = roundMoney(e.amount);
+      const date = String(e.date || '').trim();
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const rawId = String(e.id || '').trim();
+      const id = /^exp_[A-Za-z0-9_-]{1,59}$/.test(rawId) ? rawId : generateId('exp');
+      const createdAt = sanitizeTimestamp(e.createdAt, now);
+      const updatedAt = Math.max(createdAt, sanitizeTimestamp(e.updatedAt, createdAt));
+      expenses.push({
+        id,
+        amount,
+        categoryId: mapCatId(e.categoryId),
+        paymentMode: VALID_PAYMENT_MODE_IDS.has(e.paymentMode) ? e.paymentMode : 'upi',
+        date,
+        note: String(e.note || '').slice(0, 120),
+        createdAt,
+        updatedAt
+      });
+    }
+  }
+
+  const incomes = [];
+  if (Array.isArray(parsed.incomes)) {
+    for (const inc of parsed.incomes) {
+      if (!inc || typeof inc !== 'object') continue;
+      const amount = roundMoney(inc.amount);
+      const date = String(inc.date || '').trim();
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const rawId = String(inc.id || '').trim();
+      const id = /^inc_[A-Za-z0-9_-]{1,59}$/.test(rawId) ? rawId : generateId('inc');
+      const createdAt = sanitizeTimestamp(inc.createdAt, now);
+      const updatedAt = Math.max(createdAt, sanitizeTimestamp(inc.updatedAt, createdAt));
+      incomes.push({
+        id,
+        amount,
+        source: VALID_INCOME_SOURCE_IDS.has(inc.source) ? inc.source : 'other',
+        paymentMode: VALID_PAYMENT_MODE_IDS.has(inc.paymentMode) ? inc.paymentMode : 'upi',
+        date,
+        note: String(inc.note || '').slice(0, 120),
+        createdAt,
+        updatedAt
+      });
+    }
+  }
+
+  const recurring = [];
+  if (Array.isArray(parsed.recurring)) {
+    for (const r of parsed.recurring) {
+      if (!r || typeof r !== 'object') continue;
+      const title = String(r.title || '').trim().slice(0, 48);
+      const amount = roundMoney(r.amount);
+      if (!title || !Number.isFinite(amount) || amount <= 0 || amount > 1e9) continue;
+      const rawId = String(r.id || '').trim();
+      const id = /^rec_[A-Za-z0-9_-]{1,59}$/.test(rawId) ? rawId : generateId('rec');
+      const createdAt = sanitizeTimestamp(r.createdAt, now);
+      const updatedAt = Math.max(createdAt, sanitizeTimestamp(r.updatedAt, createdAt));
+      const lastPaidMonth = /^\d{4}-\d{2}$/.test(String(r.lastPaidMonth || '')) ? String(r.lastPaidMonth) : '';
+      recurring.push({
+        id,
+        title,
+        amount,
+        categoryId: mapCatId(r.categoryId),
+        paymentMode: VALID_PAYMENT_MODE_IDS.has(r.paymentMode) ? r.paymentMode : 'upi',
+        dayOfMonth: Math.min(31, Math.max(1, Math.trunc(Number(r.dayOfMonth ?? 1)))),
+        note: String(r.note || '').slice(0, 120),
+        lastPaidMonth,
+        active: r.active !== false,
+        createdAt,
+        updatedAt
+      });
+    }
+  }
+
+  const favorites = [];
+  if (Array.isArray(parsed.favorites)) {
+    for (let i = 0; i < parsed.favorites.length; i += 1) {
+      const f = parsed.favorites[i];
+      if (!f || typeof f !== 'object') continue;
+      const label = String(f.label || '').trim().slice(0, 28);
+      const amount = roundMoney(f.amount);
+      if (!label || !Number.isFinite(amount) || amount <= 0 || amount > 1e9) continue;
+      const rawId = String(f.id || '').trim();
+      const id = /^fav_[A-Za-z0-9_-]{1,59}$/.test(rawId) ? rawId : generateId('fav');
+      const createdAt = sanitizeTimestamp(f.createdAt, now);
+      const updatedAt = Math.max(createdAt, sanitizeTimestamp(f.updatedAt, createdAt));
+      favorites.push({
+        id,
+        label,
+        amount,
+        categoryId: mapCatId(f.categoryId),
+        paymentMode: VALID_PAYMENT_MODE_IDS.has(f.paymentMode) ? f.paymentMode : 'upi',
+        note: String(f.note || label).slice(0, 120),
+        order: Math.min(500, Math.max(0, Math.trunc(Number(f.order ?? i)))),
+        createdAt,
+        updatedAt
+      });
+    }
+  }
+
+  const rawBudget = Number(parsed.monthlyBudget);
+  const monthlyBudget = Number.isFinite(rawBudget) && rawBudget > 0 && rawBudget <= 1e9
+    ? roundMoney(rawBudget)
+    : null;
+
+  const counts = {
+    expenses: expenses.length,
+    incomes: incomes.length,
+    recurring: recurring.length,
+    favorites: favorites.length,
+    categories: categories.length,
+    total: expenses.length + incomes.length + recurring.length + favorites.length + categories.length
+  };
+
+  if (counts.total === 0 && monthlyBudget === null) {
+    return { data: null, counts, error: 'No valid entries found in this backup file.' };
+  }
+
+  return {
+    data: { expenses, incomes, recurring, favorites, categories, monthlyBudget },
+    counts,
+    error: null
+  };
+}
+

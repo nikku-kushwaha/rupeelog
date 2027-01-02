@@ -1,28 +1,34 @@
 # RupeeLog — Personal Expense Tracker (PWA)
 
-A mobile-first, offline-ready Progressive Web App (PWA) for tracking personal expenses in **INR (₹)** with category charts, monthly budgets, custom categories, dark mode, CSV export, and Google Sign-In cloud sync.
+A mobile-first, responsive, offline-ready Progressive Web App (PWA) for tracking personal expenses & income in **INR (₹)**. Works **local-first with zero login required** (`IndexedDB` on your device — unlimited free users) with **optional Google Sign-In cloud sync** via Firebase Firestore.
 
 ## Features
+- **Local-first by default (`IndexedDB`)** — start tracking immediately on your device with no login required; unlimited free users
+- **Optional Google Sign-In & real-time cloud sync** via Firebase Auth and Firestore (with one-time local-to-cloud migration prompt)
+- **Full JSON Backup & Restore** — lossless backup of expenses, income, recurring bills, favorites, custom categories, and monthly budget
+- **Income Tracking & Net Savings** with saved rate % and cashflow summary
 - **INR (₹) tracking** with Indian digit grouping (`₹1,24,500`) and paise support (`₹149.50`)
-- **Monthly totals** with pill month switcher and previous-month comparison
-- **Monthly budget limit** with frosted-glass progress bar and warning/over-budget alerts
-- **Interactive SVG donut chart** with active slice glow and ranked category breakdown (tap to filter expenses)
-- **Custom categories** alongside 18 defaults (`Food`, `Groceries`, `Transport`, `Bills`, `Shopping`, `Health`, `Entertainment`, `Rent`, `Fuel`, `Tea & Cafe`, `Recharge`, `Education`, `Travel`, `Investments`, `Insurance`, `Gifts`, `Self Care`, `Other`)
-- **Search & filter** expenses by note, category, amount, or date — grouped by day with daily subtotals
-- **Edit & delete** expenses with an Undo toast
-- **Google Sign-In & real-time sync** via Firebase Auth and Firestore (owner-only Security Rules)
-- **CSV export** for either the selected month or all saved expenses (UTF-8 BOM, RFC 4180, formula-injection safe, plain numeric `Amount (INR)` column for Excel / Google Sheets `SUM()`), plus native Web Share support on mobile
-- **Light & dark themes** with system preference detection
-- **Installable PWA** with Service Worker caching
+- **Payment Modes** (`UPI`, `Cash`, `Credit Card`, `Debit Card`, `NetBanking`) with filter chips & donut breakdown
+- **Recurring Bills** (auto-remind overdue/due today + 1-tap Pay) & **Quick-Add Favorites**
+- **Monthly / Yearly Trend Chart** (`6M` / `12M` SVG bar chart) & **Spending Insights** (daily avg, projected total, top day, top 3 expenses)
+- **Smart Quick Entry** (local keyword parser, e.g. `250 lunch upi` or `45000 salary`)
+- **Custom Date Range Filter** (`Month | This week | 30 days | Custom`)
+- **18 Built-in + Custom Categories** (`Food`, `Groceries`, `Transport`, `Bills`, `Shopping`, `Health`, `Entertainment`, `Rent`, `Fuel`, `Tea & Cafe`, `Recharge`, `Education`, `Travel`, `Investments`, `Insurance`, `Gifts`, `Self Care`, `Other`)
+- **CSV Export / Import & PDF Monthly Report** (print-optimized `@media print`)
+- **Legal pages** (`privacy.html`, `terms.html`), **Light & Dark themes**, and **Installable PWA** (`sw.js` offline cache)
 
-## Live Demo
+## Live Demos
 - Cloud Run: https://rupeelog-337790191432.asia-east1.run.app
+- Vercel: https://rupeelog-gamma.vercel.app
 
-## Deploy on Vercel
-1. Go to [vercel.com/new](https://vercel.com/new) and import this GitHub repository.
-2. Keep the default static settings (`vercel.json` is preconfigured with `framework: null`, empty build command, and output directory `.`).
-3. Click **Deploy**.
-4. After Vercel gives you your `https://<your-app>.vercel.app` URL, add `<your-app>.vercel.app` to **Firebase Auth → Settings → Authorized domains** (so Google Sign-In works on the Vercel domain).
+## Deploy Lifetime-Free on Cloudflare Pages (Recommended for Custom Domain & Commercial Use)
+Cloudflare Pages Free includes **unlimited static bandwidth**, **free custom domain + SSL**, and permits commercial/monetized apps (with `_headers` and `_redirects` already preconfigured).
+1. Go to [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**.
+2. Select your `rupeelog` repository and branch (`setup-rupeelog` or `main`).
+3. Leave **Build command** empty and set **Build output directory** to `.` (or `/`).
+4. Click **Save and Deploy**.
+5. To attach your custom domain: **Pages project → Custom domains → Set up a custom domain**.
+6. If you want **optional Google Sign-In** on your custom domain, add your domain to **Firebase Console → Authentication → Settings → Authorized domains**.
 
 ## Run Locally
 ```bash
@@ -42,3 +48,4 @@ npm test
 # or
 node --test tests/utils.test.mjs
 ```
+
